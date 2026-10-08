@@ -17,6 +17,8 @@
 // avr-gcc) its #error must fire before any standard header include fails
 #include "m5_utility/platform_detect.hpp"
 
+#include "m5_utility_version.hpp"
+
 #include "m5_utility/stl/expected.hpp"
 #include "m5_utility/stl/extension.hpp"
 #include "m5_utility/stl/optional.hpp"
