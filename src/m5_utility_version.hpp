@@ -23,7 +23,7 @@
 
 #define M5_UTILITY_VERSION_MAJOR 0
 #define M5_UTILITY_VERSION_MINOR 3
-#define M5_UTILITY_VERSION_PATCH 1
+#define M5_UTILITY_VERSION_PATCH 2
 
 //! @brief Make a version value comparable with M5_UTILITY_VERSION
 #define M5_UTILITY_VERSION_VAL(major, minor, patch) (((major) << 16) | ((minor) << 8) | (patch))
