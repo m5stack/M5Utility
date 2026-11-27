@@ -10,7 +10,10 @@
 #ifndef M5_UTILITY_COMPATIBILITY_FEATURE_HPP
 #define M5_UTILITY_COMPATIBILITY_FEATURE_HPP
 
+#include <cstdint>
 #include <type_traits>
+
+#include "platform_detect.hpp"
 
 namespace m5 {
 namespace utility {
@@ -41,6 +44,28 @@ void delay(const unsigned long ms);
 */
 void delayMicroseconds(const unsigned int us);
 ///@}
+
+#if (M5UTILITY_TIME_SOURCE == M5UTILITY_TIME_SOURCE_ESP) || (M5UTILITY_TIME_SOURCE == M5UTILITY_TIME_SOURCE_CHRONO)
+///@name 64-bit clock
+///@{
+/*!
+  @brief Returns the number of milliseconds passed since the program began running, as a 64-bit value
+  @note Unlike millis(), whose 32-bit unsigned long wraps in about 49.7 days on
+  ESP32, this does not wrap in any practical uptime
+  @note Available only with M5UTILITY_TIME_SOURCE_ESP and
+  M5UTILITY_TIME_SOURCE_CHRONO. Not declared with M5UTILITY_TIME_SOURCE_ARDUINO,
+  whose underlying ::millis() is 32-bit and cannot be widened without tracking
+  its wrap
+ */
+uint64_t millis64();
+
+/*!
+  @brief Returns the number of microseconds passed since the program began running, as a 64-bit value
+  @note Available only where millis64() is; see millis64()
+ */
+uint64_t micros64();
+///@}
+#endif
 
 ///@name Elapsed time
 ///@{
@@ -115,6 +140,38 @@ inline bool hasElapsed(const elapsed_time_t start_at, const elapsed_time_t durat
 {
     return hasElapsed(start_at, duration, millis());
 }
+
+#if (M5UTILITY_TIME_SOURCE == M5UTILITY_TIME_SOURCE_ESP) || (M5UTILITY_TIME_SOURCE == M5UTILITY_TIME_SOURCE_CHRONO)
+/*!
+  @brief Elapsed time unit of millis64() (ms)
+ */
+using elapsed_time64_t = uint64_t;
+
+/*!
+  @brief Gets the elapsed time since start_at, on the 64-bit clock
+  @param start_at Time obtained by millis64()
+  @return Elapsed time (ms)
+  @note Named apart from elapsedSince(const elapsed_time_t) because
+  elapsed_time_t and elapsed_time64_t are the same type on 64-bit hosts
+ */
+inline elapsed_time64_t elapsedSince64(const elapsed_time64_t start_at)
+{
+    return elapsedSince(start_at, millis64());
+}
+
+/*!
+  @brief Has the duration passed since start_at, on the 64-bit clock?
+  @param start_at Time obtained by millis64()
+  @param duration Duration to wait for (ms)
+  @return True if the duration has passed
+  @note Named apart from hasElapsed(const elapsed_time_t, const elapsed_time_t);
+  see elapsedSince64()
+ */
+inline bool hasElapsed64(const elapsed_time64_t start_at, const elapsed_time64_t duration)
+{
+    return hasElapsed(start_at, duration, millis64());
+}
+#endif
 ///@}
 
 }  // namespace utility

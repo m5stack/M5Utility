@@ -237,3 +237,97 @@ TEST(CompatibilityFeature, HasElapsedInjectedClockAcrossWrap)
     EXPECT_TRUE(hasElapsed(start_at, 200, now));
     EXPECT_FALSE(hasElapsed(start_at, 201, now));
 }
+
+#if (M5UTILITY_TIME_SOURCE == M5UTILITY_TIME_SOURCE_ESP) || (M5UTILITY_TIME_SOURCE == M5UTILITY_TIME_SOURCE_CHRONO)
+using m5::utility::elapsed_time64_t;
+using m5::utility::elapsedSince64;
+using m5::utility::hasElapsed64;
+using m5::utility::micros64;
+using m5::utility::millis64;
+
+TEST(CompatibilityFeature, Clock64Width)
+{
+    EXPECT_EQ(sizeof(millis64()), 8U);
+    EXPECT_EQ(sizeof(micros64()), 8U);
+    EXPECT_EQ(sizeof(elapsed_time64_t), 8U);
+}
+
+TEST(CompatibilityFeature, Millis64Increasing)
+{
+    const uint64_t t1 = millis64();
+    delay(10);
+    const uint64_t t2 = millis64();
+
+    EXPECT_GT(t2, t1) << "millis64() should increase over time";
+}
+
+TEST(CompatibilityFeature, Micros64Increasing)
+{
+    const uint64_t t1 = micros64();
+    delayMicroseconds(100);
+    const uint64_t t2 = micros64();
+
+    EXPECT_GT(t2, t1) << "micros64() should increase over time";
+}
+
+TEST(CompatibilityFeature, Clock64MatchesClock)
+{
+    // millis()/micros() are the 64-bit clock truncated to unsigned long, so the
+    // low bits agree up to the time between the calls
+    const unsigned long ms   = millis();
+    const uint64_t ms64      = millis64();
+    const unsigned long diff = static_cast<unsigned long>(ms64) - ms;
+    EXPECT_LE(diff, 10UL) << "millis64() should track millis()";
+
+    const unsigned long us      = micros();
+    const uint64_t us64         = micros64();
+    const unsigned long diff_us = static_cast<unsigned long>(us64) - us;
+    EXPECT_LE(diff_us, 10000UL) << "micros64() should track micros()";
+
+    // micros64 should be approximately millis64 * 1000
+    const uint64_t m = millis64();
+    const uint64_t u = micros64();
+    EXPECT_GE(u + 1000, m * 1000) << "micros64() should be >= millis64() * 1000";
+}
+
+TEST(CompatibilityFeature, ElapsedSince64)
+{
+    const elapsed_time64_t wait         = 50;
+    const elapsed_time64_t tolerance_ms = 30;
+
+    const elapsed_time64_t start_at = millis64();
+    delay(wait);
+    const elapsed_time64_t elapsed = elapsedSince64(start_at);
+
+    // Lower bound only; see DelayApproximateTime
+    EXPECT_GE(elapsed, wait - tolerance_ms) << "elapsedSince64() should cover the delay";
+}
+
+TEST(CompatibilityFeature, HasElapsed64)
+{
+    const elapsed_time64_t start_at = millis64();
+    EXPECT_FALSE(hasElapsed64(start_at, 1000)) << "nothing has elapsed yet";
+
+    delay(30);
+    EXPECT_TRUE(hasElapsed64(start_at, 10)) << "10ms has passed by now";
+    EXPECT_FALSE(hasElapsed64(start_at, 10000)) << "10s has not passed";
+    EXPECT_TRUE(hasElapsed64(millis64(), 0)) << "a zero duration has always elapsed";
+}
+
+TEST(CompatibilityFeature, Clock64DoesNotAliasPast32Bits)
+{
+    // An elapsed time of 2^32 + x ms looks like x ms on a 32-bit clock; on the
+    // 64-bit clock it stays 2^32 + x
+    const elapsed_time64_t start_at = 1000;
+    const elapsed_time64_t now      = (static_cast<elapsed_time64_t>(1) << 32) + 1000 + 5;
+
+    EXPECT_EQ(elapsedSince(start_at, now), (static_cast<elapsed_time64_t>(1) << 32) + 5);
+    EXPECT_TRUE(hasElapsed(start_at, 3600000, now)) << "an hour has elapsed";
+
+    // What the 32-bit clock sees for the same instants
+    const uint32_t start32 = static_cast<uint32_t>(start_at);
+    const uint32_t now32   = static_cast<uint32_t>(now);
+    EXPECT_EQ(elapsedSince(start32, now32), 5U);
+    EXPECT_FALSE(hasElapsed<uint32_t>(start32, 3600000, now32)) << "the 32-bit clock aliases";
+}
+#endif

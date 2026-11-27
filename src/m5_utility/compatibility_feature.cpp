@@ -65,6 +65,29 @@ IRAM_ATTR unsigned long micros()
 #endif
 }
 
+#if (M5UTILITY_TIME_SOURCE == M5UTILITY_TIME_SOURCE_ESP) || (M5UTILITY_TIME_SOURCE == M5UTILITY_TIME_SOURCE_CHRONO)
+IRAM_ATTR uint64_t millis64()
+{
+#if M5UTILITY_TIME_SOURCE == M5UTILITY_TIME_SOURCE_ESP
+    // esp_timer_get_time() is int64_t but never negative (us since boot)
+    return static_cast<uint64_t>(esp_timer_get_time()) / 1000ULL;
+#else
+    return static_cast<uint64_t>(
+        std::chrono::duration_cast<std::chrono::milliseconds>(clock::now() - ::start_at).count());
+#endif
+}
+
+IRAM_ATTR uint64_t micros64()
+{
+#if M5UTILITY_TIME_SOURCE == M5UTILITY_TIME_SOURCE_ESP
+    return static_cast<uint64_t>(esp_timer_get_time());
+#else
+    return static_cast<uint64_t>(
+        std::chrono::duration_cast<std::chrono::microseconds>(clock::now() - ::start_at).count());
+#endif
+}
+#endif
+
 void delay(const unsigned long ms)
 {
 #if M5UTILITY_TIME_SOURCE == M5UTILITY_TIME_SOURCE_ESP
