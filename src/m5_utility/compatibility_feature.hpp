@@ -34,6 +34,12 @@ unsigned long micros();
   @brief Pauses the program for the amount of time (in milliseconds) specified as parameter
   @param ms delay time (ms)
   @warning Accuracy varies depending on the environment.
+  @note With M5UTILITY_TIME_SOURCE_ESP the delay is rounded up to whole FreeRTOS
+  ticks, so a nonzero delay shorter than one tick still blocks until a tick
+  boundary instead of returning at once. The resolution is therefore one tick:
+  at the ESP-IDF default CONFIG_FREERTOS_HZ=100 (10 ms per tick), delay(15)
+  sleeps 10 to 20 ms depending on where in the tick it is called. Set
+  CONFIG_FREERTOS_HZ=1000 for 1 ms resolution (Arduino-ESP32 already uses 1000 Hz)
 */
 void delay(const unsigned long ms);
 

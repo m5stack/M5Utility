@@ -98,7 +98,12 @@ void delay(const unsigned long ms)
             while (esp_timer_get_time() < target) { /* nop */
             }
         } else {
-            vTaskDelay(pdMS_TO_TICKS(ms));
+            // Round up to whole ticks: pdMS_TO_TICKS() truncates, so below one tick
+            // (1-9 ms at the default 100 Hz) it yields 0 and vTaskDelay(0) does not block,
+            // leaving lower-priority tasks (IDLE included) starved by polling loops
+            const TickType_t ticks =
+                static_cast<TickType_t>((static_cast<uint64_t>(ms) * configTICK_RATE_HZ + 999ULL) / 1000ULL);
+            vTaskDelay(ticks);
         }
     }
 #elif M5UTILITY_TIME_SOURCE == M5UTILITY_TIME_SOURCE_ARDUINO
