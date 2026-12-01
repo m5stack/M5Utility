@@ -182,6 +182,7 @@ jobs:
           - Paper
           - CoreInk
           - Tab5
+          - ToughC5
 
         framework:
           - Arduino

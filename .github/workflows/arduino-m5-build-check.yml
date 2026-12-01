@@ -83,6 +83,15 @@ jobs:
         archi:
           - esp32
 
+        include:
+          # ESP32-C5. m5stack_toughc5 exists only in the m5stack package from 3.3.9,
+          # so it gets its own version instead of moving every board off 3.3.7
+          - platform-url: https://m5stack.oss-cn-shenzhen.aliyuncs.com/resource/arduino/package_m5stack_index.json
+            board: m5stack_toughc5
+            platform-version: 3.3.9
+            platform: m5stack
+            archi: esp32
+
     steps:
       - name: Checkout
         uses: actions/checkout@v4

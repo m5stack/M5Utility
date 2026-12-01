@@ -54,15 +54,22 @@ jobs:
           - v5.4.4
           - v5.5.5
           - v6.1
-        # Cross design: esp32 (classic) / esp32c6 (single-core representative) / esp32p4 (newest)
+        # Cross design: esp32 (classic) / esp32c6 (single-core representative) / esp32p4 / esp32c5
+        # (separate image targets that the others cannot stand in for)
         target:
           - esp32
           - esp32c6
           - esp32p4
+          - esp32c5
         exclude:
           # ESP32-P4 is GA since IDF v5.3
           - target: esp32p4
             idf: v5.1.7
+          # ESP32-C5 needs IDF v5.5 (v5.3/v5.4 only carry pre-production silicon support)
+          - target: esp32c5
+            idf: v5.1.7
+          - target: esp32c5
+            idf: v5.4.4
 
     steps:
       - name: Checkout
