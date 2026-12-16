@@ -23,7 +23,9 @@
 // ESP32-P4 has esp_wifi.h even without a radio, so the header alone says nothing.
 #if defined(ESP_PLATFORM) && \
     (SOC_WIFI_SUPPORTED || defined(CONFIG_ESP32_WIFI_ENABLED) || defined(CONFIG_ESP_WIFI_REMOTE_ENABLED))
-#if __has_include(<esp_wifi.h>) && __has_include(<nvs_flash.h>)
+#if defined(ARDUINO) && defined(CONFIG_IDF_TARGET_ESP32P4) && !__has_include(<esp32-hal-hosted.h>)
+// Arduino-ESP32 before 3.3.1 can start ESP-Hosted only through <WiFi.h>
+#elif __has_include(<esp_wifi.h>) && __has_include(<nvs_flash.h>)
 #define M5UTILITY_NET_HAS_WIFI 1
 #endif
 #endif

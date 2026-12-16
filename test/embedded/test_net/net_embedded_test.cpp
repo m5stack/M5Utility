@@ -14,6 +14,7 @@
 
 #include <esp_event.h>
 #include <esp_netif.h>
+#include <esp_wifi.h>
 #include <lwip/netdb.h>
 #include <lwip/sockets.h>
 #include <nvs.h>
@@ -243,6 +244,51 @@ TEST(Net, SwitchAtOnce)
         EXPECT_TRUE(net::begin(station_config())) << i;
         EXPECT_EQ(net::mode(), Mode::Station) << i;
     }
+    net::end();
+}
+
+TEST(Net, NoStoredStation)
+{
+    // Forget the stored config. The driver has to be running for that
+    EXPECT_TRUE(net::begin(access_point_config()));
+    EXPECT_EQ(esp_wifi_restore(), ESP_OK);
+    net::end();
+
+    net::config_t cfg{};
+    cfg.useStation("", "");
+    const auto start_at = m5::utility::millis();
+    EXPECT_FALSE(net::begin(cfg));
+    EXPECT_LT(m5::utility::elapsedSince(start_at), 3000U) << "there is nothing to wait for";
+    expect_not_connected();
+}
+
+TEST(Net, NoTimeForTheStation)
+{
+    // The station is stopped while it is still starting
+    net::config_t cfg = access_point_config();
+    cfg.useStation("M5Utility-no-such-network", "password");
+    cfg.station_timeout_ms = 0;
+    for (int i = 0; i < 5; ++i) {
+        EXPECT_TRUE(net::begin(cfg)) << i;
+        expect_access_point();
+    }
+    net::end();
+}
+
+TEST(Net, WifiAlreadyInUse)
+{
+    // The application has the default interface already, as with <WiFi.h>
+    EXPECT_EQ(esp_netif_init(), ESP_OK);
+    esp_netif_t* netif = esp_netif_create_default_wifi_sta();
+    net::config_t cfg  = access_point_config();
+    cfg.useStation("M5Utility-no-such-network", "password");
+    EXPECT_FALSE(net::begin(cfg));
+    expect_not_connected();
+    EXPECT_EQ(esp_netif_get_handle_from_ifkey("WIFI_STA_DEF"), netif) << "left to the application";
+    esp_netif_destroy_default_wifi(netif);
+
+    // Usable again after that
+    EXPECT_TRUE(net::begin(access_point_config()));
     net::end();
 }
 

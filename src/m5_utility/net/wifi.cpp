@@ -41,35 +41,36 @@ constexpr bool KEEP_DRIVER{true};
 constexpr bool KEEP_DRIVER{false};
 #endif
 
-// Written by begin()/end() only, except for the flags, which the event handler shares
+// Used by begin()/end() only
 esp_netif_t* wifi_netif{};
 esp_event_handler_instance_t wifi_handler{};
 esp_event_handler_instance_t ip_handler{};
 bool driver_initialized{};
-std::atomic<bool> keep_connecting{false};
-std::atomic<bool> started{false};
-std::atomic<bool> got_ip{false};
+bool driver_started{};
 
-void on_event(void*, esp_event_base_t base, int32_t id, void*)
+// Shared with the event handler
+std::atomic<bool> keep_connecting{false};
+std::atomic<bool> access_point_started{false};
+std::atomic<bool> stopped{false};
+// The own address (network byte order), 0 while there is none. It is a copy, because end() can destroy the interface
+// while another task asks for the address
+std::atomic<uint32_t> address{0};
+
+void on_event(void*, esp_event_base_t base, int32_t id, void* data)
 {
     if (base == IP_EVENT) {
         if (id == IP_EVENT_STA_GOT_IP) {
-            got_ip = true;
+            address = static_cast<const ip_event_got_ip_t*>(data)->ip_info.ip.addr;
         } else if (id == IP_EVENT_STA_LOST_IP) {
-            got_ip = false;
+            address = 0;
         }
     } else if (id == WIFI_EVENT_AP_START) {
-        started = true;
+        access_point_started = true;
     } else if (id == WIFI_EVENT_AP_STOP || id == WIFI_EVENT_STA_STOP) {
-        started = false;
-        got_ip  = false;
-    } else if (id == WIFI_EVENT_STA_START) {
-        started = true;
-        if (keep_connecting) {
-            esp_wifi_connect();
-        }
-    } else if (id == WIFI_EVENT_STA_DISCONNECTED) {
-        got_ip = false;
+        address = 0;
+        stopped = true;
+    } else if (id == WIFI_EVENT_STA_START || id == WIFI_EVENT_STA_DISCONNECTED) {
+        address = 0;
         // An access point with PMF (WPA3) refuses the first attempts after a reset without disconnecting, and any
         // access point can come back later, so keep trying
         if (keep_connecting) {
@@ -78,10 +79,11 @@ void on_event(void*, esp_event_base_t base, int32_t id, void*)
     }
 }
 
-bool wait_for(const std::atomic<bool>& flag, const bool value, const uint32_t timeout_ms)
+template <typename Predicate>
+bool wait_until(Predicate predicate, const uint32_t timeout_ms)
 {
     const auto start_at = m5::utility::millis();
-    while (flag != value) {
+    while (!predicate()) {
         if (m5::utility::hasElapsed(start_at, timeout_ms)) {
             return false;
         }
@@ -97,6 +99,12 @@ bool succeeded(const esp_err_t err, const char* what)
         return false;
     }
     return true;
+}
+
+// The SDK aborts when a default interface is created twice, e.g. in a sketch that uses <WiFi.h> as well
+bool is_used_by_application()
+{
+    return esp_netif_get_handle_from_ifkey("WIFI_STA_DEF") || esp_netif_get_handle_from_ifkey("WIFI_AP_DEF");
 }
 
 // Started once and left running: stop_wifi() does not stop it
@@ -122,14 +130,14 @@ bool start_hosted(const m5::utility::net::board_config_t& board)
 // What fails here is cleaned up by stop_wifi()
 bool initialize_driver(const wifi_mode_t mode, const m5::utility::net::board_config_t& board)
 {
+    if (is_used_by_application()) {
+        M5_LIB_LOGE("The application uses Wi-Fi already (<WiFi.h>?)");
+        return false;
+    }
     if (!start_hosted(board)) {
         return false;
     }
     wifi_netif = (mode == WIFI_MODE_AP) ? esp_netif_create_default_wifi_ap() : esp_netif_create_default_wifi_sta();
-    if (!wifi_netif) {
-        M5_LIB_LOGE("Failed to create the network interface");
-        return false;
-    }
     if (!driver_initialized) {
         wifi_init_config_t init_cfg = WIFI_INIT_CONFIG_DEFAULT();
 #if M5UTILITY_NET_START_HOSTED
@@ -140,13 +148,21 @@ bool initialize_driver(const wifi_mode_t mode, const m5::utility::net::board_con
         }
         driver_initialized = true;
     }
-    started = false;
     return succeeded(
                esp_event_handler_instance_register(WIFI_EVENT, ESP_EVENT_ANY_ID, on_event, nullptr, &wifi_handler),
                "WIFI_EVENT") &&
            succeeded(esp_event_handler_instance_register(IP_EVENT, ESP_EVENT_ANY_ID, on_event, nullptr, &ip_handler),
                      "IP_EVENT") &&
            succeeded(esp_wifi_set_mode(mode), "esp_wifi_set_mode");
+}
+
+bool start_driver()
+{
+    access_point_started = false;
+    stopped              = false;
+    address              = 0;
+    driver_started       = succeeded(esp_wifi_start(), "esp_wifi_start");
+    return driver_started;
 }
 
 // The SSID and the password of the driver have no terminator when they use all the bytes
@@ -173,23 +189,29 @@ bool start_station(const config_t& cfg, const board_config_t& board)
     if (!initialize_driver(WIFI_MODE_STA, board)) {
         return false;
     }
+    wifi_config_t wifi_cfg{};
     if (cfg.station_ssid[0]) {
-        wifi_config_t wifi_cfg{};
         copy_bytes(wifi_cfg.sta.ssid, cfg.station_ssid);
         copy_bytes(wifi_cfg.sta.password, cfg.station_password);
         if (!succeeded(esp_wifi_set_config(WIFI_IF_STA, &wifi_cfg), "esp_wifi_set_config")) {
             return false;
         }
     } else {
+        if (!succeeded(esp_wifi_get_config(WIFI_IF_STA, &wifi_cfg), "esp_wifi_get_config")) {
+            return false;
+        }
+        if (!wifi_cfg.sta.ssid[0]) {
+            M5_LIB_LOGE("Station: no SSID is given, and there is no stored Wi-Fi config");
+            return false;
+        }
         M5_LIB_LOGI("Use the stored Wi-Fi config");
     }
 
-    got_ip          = false;
     keep_connecting = true;
-    if (!succeeded(esp_wifi_start(), "esp_wifi_start")) {
+    if (!start_driver()) {
         return false;
     }
-    if (!wait_for(got_ip, true, cfg.station_timeout_ms)) {
+    if (!wait_until([]() { return address != 0; }, cfg.station_timeout_ms)) {
         M5_LIB_LOGW("Station: no connection within %u ms", static_cast<unsigned>(cfg.station_timeout_ms));
         return false;
     }
@@ -207,14 +229,16 @@ bool start_access_point(const config_t& cfg, const board_config_t& board)
     wifi_cfg.ap.channel        = cfg.access_point_channel;
     wifi_cfg.ap.max_connection = cfg.access_point_max_clients;
     wifi_cfg.ap.authmode       = cfg.access_point_password[0] ? WIFI_AUTH_WPA2_PSK : WIFI_AUTH_OPEN;
-    if (!succeeded(esp_wifi_set_config(WIFI_IF_AP, &wifi_cfg), "esp_wifi_set_config") ||
-        !succeeded(esp_wifi_start(), "esp_wifi_start")) {
+    if (!succeeded(esp_wifi_set_config(WIFI_IF_AP, &wifi_cfg), "esp_wifi_set_config") || !start_driver()) {
         return false;
     }
-    if (!wait_for(started, true, START_TIMEOUT_MS)) {
+    esp_netif_ip_info_t info{};
+    if (!wait_until([]() { return access_point_started.load(); }, START_TIMEOUT_MS) ||
+        esp_netif_get_ip_info(wifi_netif, &info) != ESP_OK) {
         M5_LIB_LOGE("The access point did not start");
         return false;
     }
+    address = info.ip.addr;
     return true;
 }
 
@@ -222,9 +246,10 @@ void stop_wifi()
 {
     keep_connecting = false;
     // The stop is done when its event has arrived. Taking things apart before that races with the event handlers
-    if (driver_initialized && esp_wifi_stop() == ESP_OK && !wait_for(started, false, STOP_TIMEOUT_MS)) {
+    if (driver_started && esp_wifi_stop() == ESP_OK && !wait_until([]() { return stopped.load(); }, STOP_TIMEOUT_MS)) {
         M5_LIB_LOGW("No event of the stop");
     }
+    driver_started = false;
     if (wifi_handler) {
         esp_event_handler_instance_unregister(WIFI_EVENT, ESP_EVENT_ANY_ID, wifi_handler);
         wifi_handler = nullptr;
@@ -241,22 +266,18 @@ void stop_wifi()
         esp_netif_destroy_default_wifi(wifi_netif);
         wifi_netif = nullptr;
     }
-    got_ip = false;
+    address = 0;
 }
 
 bool is_station_connected()
 {
-    return got_ip;
+    return address != 0;
 }
 
 bool wifi_ip(uint32_t& addr)
 {
-    esp_netif_ip_info_t info{};
-    if (!wifi_netif || esp_netif_get_ip_info(wifi_netif, &info) != ESP_OK) {
-        return false;
-    }
-    addr = info.ip.addr;
-    return true;
+    addr = address;
+    return addr != 0;
 }
 
 uint8_t wifi_clients()
@@ -269,13 +290,13 @@ uint8_t wifi_clients()
 
 bool start_station(const config_t&, const board_config_t&)
 {
-    M5_LIB_LOGE("Wi-Fi is not supported on this target");
+    M5_LIB_LOGE("Wi-Fi is not supported on this target (ESP32-P4: needs Arduino-ESP32 3.3.1 or later)");
     return false;
 }
 
 bool start_access_point(const config_t&, const board_config_t&)
 {
-    M5_LIB_LOGE("Wi-Fi is not supported on this target");
+    M5_LIB_LOGE("Wi-Fi is not supported on this target (ESP32-P4: needs Arduino-ESP32 3.3.1 or later)");
     return false;
 }
 
