@@ -27,7 +27,7 @@
  <tbody>
  <tr id="projectrow">
   <td id="projectalign">
-   <div id="projectname">M5Utility<span id="projectnumber">&#160;0.0.2 git rev:5c1a751</span>
+   <div id="projectname">M5Utility<span id="projectnumber">&#160;0.3.2 git rev:025fa4e</span>
    </div>
   </td>
  </tr>
@@ -115,7 +115,7 @@ Inheritance diagram for m5::utility::CRC8:</div>
  <div class="center">
   <img src="classm5_1_1utility_1_1_c_r_c8.png" usemap="#m5::utility::CRC8_map" alt=""/>
   <map id="m5::utility::CRC8_map" name="m5::utility::CRC8_map">
-<area href="classm5_1_1utility_1_1_c_r_c8___checksum.html" alt="m5::utility::CRC8_Checksum" shape="rect" coords="0,56,167,80"/>
+<area href="classm5_1_1utility_1_1_c_r_c8___checksum.html" title="Typical CRC8 calculator used for read and write data with the chip." alt="m5::utility::CRC8_Checksum" shape="rect" coords="0,56,167,80"/>
   </map>
 </div></div>
 <table class="memberdecls">
@@ -132,6 +132,9 @@ Public Member Functions</h2></td></tr>
 <tr class="memitem:a964a60a7e8d0bd56eecfa518564e2cb4" id="r_a964a60a7e8d0bd56eecfa518564e2cb4"><td class="memItemLeft" align="right" valign="top">uint8_t&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#a964a60a7e8d0bd56eecfa518564e2cb4">value</a> () const</td></tr>
 <tr class="memdesc:a964a60a7e8d0bd56eecfa518564e2cb4"><td class="mdescLeft">&#160;</td><td class="mdescRight">CRC value at the time of the call.  <br /></td></tr>
 <tr class="separator:a964a60a7e8d0bd56eecfa518564e2cb4"><td class="memSeparator" colspan="2">&#160;</td></tr>
+<tr class="memitem:a0d1c7544021141be58e8b5a4346e9b9f" id="r_a0d1c7544021141be58e8b5a4346e9b9f"><td class="memItemLeft" align="right" valign="top"><a id="a0d1c7544021141be58e8b5a4346e9b9f" name="a0d1c7544021141be58e8b5a4346e9b9f"></a>
+void&#160;</td><td class="memItemRight" valign="bottom"><b>clear</b> ()</td></tr>
+<tr class="separator:a0d1c7544021141be58e8b5a4346e9b9f"><td class="memSeparator" colspan="2">&#160;</td></tr>
 </table><table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 class="groupheader"><a id="pub-static-methods" name="pub-static-methods"></a>
 Static Public Member Functions</h2></td></tr>
@@ -192,7 +195,7 @@ static uint8_t&#160;</td><td class="memItemRight" valign="bottom"><b>finalize</b
 <dl class="params"><dt>Parameters</dt><dd>
   <table class="params">
     <tr><td class="paramname">init</td><td>Initial value </td></tr>
-    <tr><td class="paramname">polynormal</td><td>Generated polynomial </td></tr>
+    <tr><td class="paramname">polynomial</td><td>Generated polynomial </td></tr>
     <tr><td class="paramname">refIn</td><td>Inverted input? </td></tr>
     <tr><td class="paramname">refOut</td><td>Inverted output? </td></tr>
     <tr><td class="paramname">xorout</td><td>Exclusive OR output </td></tr>
@@ -265,11 +268,11 @@ static uint8_t&#160;</td><td class="memItemRight" valign="bottom"><b>finalize</b
   <table class="params">
     <tr><td class="paramname">data</td><td>Pointer of the array </td></tr>
     <tr><td class="paramname">len</td><td>Length of the array </td></tr>
-    <tr><td class="paramname">polynormal</td><td>Generated polynomial </td></tr>
+    <tr><td class="paramname">polynomial</td><td>Generated polynomial </td></tr>
     <tr><td class="paramname">refIn</td><td>Inverted input? </td></tr>
     <tr><td class="paramname">refOut</td><td>Inverted output? </td></tr>
     <tr><td class="paramname">xorout</td><td>Exclusive OR output </td></tr>
-    <tr><td class="paramname">do_finalize</td><td>Apply processing to output values?(true as defaut) </td></tr>
+    <tr><td class="paramname">do_finalize</td><td>Apply processing to output values?(true as default) </td></tr>
   </table>
   </dd>
 </dl>

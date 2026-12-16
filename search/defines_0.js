@@ -9,5 +9,12 @@ var searchData=
   ['m5_5flib_5floge_6',['M5_LIB_LOGE',['../library__log_8hpp.html#ad1139695f0b57b7bf622669ecbee8abc',1,'library_log.hpp']]],
   ['m5_5flib_5flogi_7',['M5_LIB_LOGI',['../library__log_8hpp.html#adb9c806da09f7cc7bb16868bfb6640b5',1,'library_log.hpp']]],
   ['m5_5flib_5flogv_8',['M5_LIB_LOGV',['../library__log_8hpp.html#a6f9bb2d6d21f6f0d38dce90470d0f4a1',1,'library_log.hpp']]],
-  ['m5_5flib_5flogw_9',['M5_LIB_LOGW',['../library__log_8hpp.html#a0d457b3db99c425a43672c630e6abba0',1,'library_log.hpp']]]
+  ['m5_5flib_5flogw_9',['M5_LIB_LOGW',['../library__log_8hpp.html#a0d457b3db99c425a43672c630e6abba0',1,'library_log.hpp']]],
+  ['m5_5futility_5fversion_10',['M5_UTILITY_VERSION',['../m5__utility__version_8hpp.html#a73dc36cbbf56149ea72c46cdd9f40798',1,'m5_utility_version.hpp']]],
+  ['m5_5futility_5fversion_5fval_11',['M5_UTILITY_VERSION_VAL',['../m5__utility__version_8hpp.html#a239c0d1aad60f7268d370e212da9516e',1,'m5_utility_version.hpp']]],
+  ['m5utility_5fhas_5fusable_5fchrono_12',['M5UTILITY_HAS_USABLE_CHRONO',['../platform__detect_8hpp.html#a30c8e82984a1c883d2949cca3d5c714f',1,'platform_detect.hpp']]],
+  ['m5utility_5ftime_5fsource_13',['M5UTILITY_TIME_SOURCE',['../platform__detect_8hpp.html#a5c4c85efae14e4cdd96729a4c5d3aaa0',1,'platform_detect.hpp']]],
+  ['m5utility_5ftime_5fsource_5farduino_14',['M5UTILITY_TIME_SOURCE_ARDUINO',['../platform__detect_8hpp.html#a92927b92cb5f2333c8802f90251c1289',1,'platform_detect.hpp']]],
+  ['m5utility_5ftime_5fsource_5fchrono_15',['M5UTILITY_TIME_SOURCE_CHRONO',['../platform__detect_8hpp.html#a426672584e2217fc93aba8781c3405b2',1,'platform_detect.hpp']]],
+  ['m5utility_5ftime_5fsource_5fesp_16',['M5UTILITY_TIME_SOURCE_ESP',['../platform__detect_8hpp.html#a4cc62051a549d6eaa7a35215cbafaa8b',1,'platform_detect.hpp']]]
 ];
