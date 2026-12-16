@@ -48,13 +48,16 @@ jobs:
 
         # Cross design: M5Utility has no board-specific code, so one board per
         # chip generation is enough (siblings kept commented out).
-        # NanoH2 (esp32h2) exists only in the m5stack package
+        # NanoH2 (esp32h2), ToughC5 (esp32c5) and CoreP4X exist only in the m5stack package.
+        # Tab5 and CoreP4X are both esp32p4, but chip revisions before and after 3.00 use different prebuilt libraries
         board:
           - m5stack_core
           - m5stack_cores3
           - m5stack_nano_c6
           - m5stack_nano_h2
           - m5stack_tab5
+          - m5stack_corep4x
+          - m5stack_toughc5
 #          - arduino_nesso_n1
 #          - m5stack_atom
 #          - m5stack_atoms3
@@ -75,7 +78,7 @@ jobs:
 #          - m5stack_sticks3
 
         platform-version:
-          - 3.3.7
+          - 3.3.10
 
         platform:
           - m5stack

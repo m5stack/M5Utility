@@ -65,6 +65,29 @@ IRAM_ATTR unsigned long micros()
 #endif
 }
 
+#if (M5UTILITY_TIME_SOURCE == M5UTILITY_TIME_SOURCE_ESP) || (M5UTILITY_TIME_SOURCE == M5UTILITY_TIME_SOURCE_CHRONO)
+IRAM_ATTR uint64_t millis64()
+{
+#if M5UTILITY_TIME_SOURCE == M5UTILITY_TIME_SOURCE_ESP
+    // esp_timer_get_time() is int64_t but never negative (us since boot)
+    return static_cast<uint64_t>(esp_timer_get_time()) / 1000ULL;
+#else
+    return static_cast<uint64_t>(
+        std::chrono::duration_cast<std::chrono::milliseconds>(clock::now() - ::start_at).count());
+#endif
+}
+
+IRAM_ATTR uint64_t micros64()
+{
+#if M5UTILITY_TIME_SOURCE == M5UTILITY_TIME_SOURCE_ESP
+    return static_cast<uint64_t>(esp_timer_get_time());
+#else
+    return static_cast<uint64_t>(
+        std::chrono::duration_cast<std::chrono::microseconds>(clock::now() - ::start_at).count());
+#endif
+}
+#endif
+
 void delay(const unsigned long ms)
 {
 #if M5UTILITY_TIME_SOURCE == M5UTILITY_TIME_SOURCE_ESP
@@ -75,7 +98,12 @@ void delay(const unsigned long ms)
             while (esp_timer_get_time() < target) { /* nop */
             }
         } else {
-            vTaskDelay(pdMS_TO_TICKS(ms));
+            // Round up to whole ticks: pdMS_TO_TICKS() truncates, so below one tick
+            // (1-9 ms at the default 100 Hz) it yields 0 and vTaskDelay(0) does not block,
+            // leaving lower-priority tasks (IDLE included) starved by polling loops
+            const TickType_t ticks =
+                static_cast<TickType_t>((static_cast<uint64_t>(ms) * configTICK_RATE_HZ + 999ULL) / 1000ULL);
+            vTaskDelay(ticks);
         }
     }
 #elif M5UTILITY_TIME_SOURCE == M5UTILITY_TIME_SOURCE_ARDUINO
