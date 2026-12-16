@@ -20,8 +20,12 @@
 #include <nvs.h>
 #include <nvs_flash.h>
 
+#include <cstdlib>
 #include <cstring>
+#include <ctime>
 #include <string>
+
+#include <sys/time.h>
 
 #if !defined(M5UTILITY_TEST_SSID)
 #define M5UTILITY_TEST_SSID ""
@@ -109,7 +113,36 @@ std::string http_status_line(const char* host)
     return result;
 }
 
+constexpr time_t EPOCH_2026{1767225600};  // 2026-01-01 00:00:00 UTC
+// TEST-NET-1 (RFC 5737): nobody answers there
+const char* const NO_SERVER[]{"192.0.2.1"};
+
+void set_clock(const time_t t)
+{
+    timeval tv{};
+    tv.tv_sec = t;
+    settimeofday(&tv, nullptr);
+}
+
+int wait_calls{};
+uint32_t last_wait{};
+bool wait_increases{true};
+void on_wait(const uint32_t elapsed_ms)
+{
+    ++wait_calls;
+    wait_increases = wait_increases && elapsed_ms > last_wait;
+    last_wait      = elapsed_ms;
+}
+
 }  // namespace
+
+// First of all tests, so that nothing has initialized the network stack yet
+TEST(Ntp, BeforeAnythingElse)
+{
+    const auto start_at = m5::utility::millis();
+    EXPECT_FALSE(net::syncTime(NO_SERVER, 1, 1000));
+    EXPECT_LT(m5::utility::elapsedSince(start_at), 3000U);
+}
 
 TEST(Net, ModeIsNoneBeforeBegin)
 {
@@ -303,4 +336,111 @@ TEST(Net, WrongSsidFallsBackToAccessPoint)
     EXPECT_LT(m5::utility::elapsedSince(start_at), 15000U);
     expect_access_point();
     net::end();
+}
+
+TEST(Ntp, InvalidArguments)
+{
+    const char* const null_server[]{nullptr};
+    const char* const empty_server[]{""};
+    const auto start_at = m5::utility::millis();
+    EXPECT_FALSE(net::syncTime(nullptr, 1));
+    EXPECT_FALSE(net::syncTime(net::NTP_SERVERS_JP, 0));
+    EXPECT_FALSE(net::syncTime(null_server, 1));
+    EXPECT_FALSE(net::syncTime(empty_server, 1));
+    EXPECT_LT(m5::utility::elapsedSince(start_at), 100U) << "there is nothing to wait for";
+}
+
+TEST(Ntp, AccessPointFailsAtOnce)
+{
+    EXPECT_TRUE(net::begin(access_point_config()));
+    const auto start_at = m5::utility::millis();
+    EXPECT_FALSE(net::syncTime(net::NTP_SERVERS_JP, net::NTP_SERVER_COUNT));
+    EXPECT_LT(m5::utility::elapsedSince(start_at), 100U);
+    net::end();
+}
+
+TEST(Ntp, NotConnected)
+{
+    set_clock(1000);
+    const auto start_at = m5::utility::millis();
+    EXPECT_FALSE(net::syncTime(net::NTP_SERVERS_JP, net::NTP_SERVER_COUNT, 2000));
+    const auto elapsed = m5::utility::elapsedSince(start_at);
+    EXPECT_GE(elapsed, 2000U);
+    EXPECT_LT(elapsed, 3000U);
+    EXPECT_GE(time(nullptr), 1000);
+    EXPECT_LE(time(nullptr), 1005) << "the clock is left alone";
+}
+
+TEST(Ntp, Sync)
+{
+    if (!has_test_network()) {
+        GTEST_SKIP() << "M5UTILITY_TEST_SSID is not set";
+    }
+    EXPECT_TRUE(net::begin(station_config()));
+    // Twice, each time from a wrong clock
+    for (int i = 0; i < 2; ++i) {
+        set_clock(1000);
+        EXPECT_TRUE(net::syncTime(net::NTP_SERVERS_JP, net::NTP_SERVER_COUNT)) << i;
+        EXPECT_GT(time(nullptr), EPOCH_2026) << i;
+    }
+    net::end();
+}
+
+TEST(Ntp, FirstServerDoesNotAnswer)
+{
+    if (!has_test_network()) {
+        GTEST_SKIP() << "M5UTILITY_TEST_SSID is not set";
+    }
+    // The same as a reply that gets lost, which happens with UDP: it must not use up the whole time
+    const char* const servers[]{NO_SERVER[0], "time.cloudflare.com", "ntp.nict.jp"};
+    EXPECT_TRUE(net::begin(station_config()));
+    set_clock(1000);
+    EXPECT_TRUE(net::syncTime(servers, 3));
+    EXPECT_GT(time(nullptr), EPOCH_2026);
+    net::end();
+}
+
+TEST(Ntp, Timeout)
+{
+    if (!has_test_network()) {
+        GTEST_SKIP() << "M5UTILITY_TEST_SSID is not set";
+    }
+    EXPECT_TRUE(net::begin(station_config()));
+    set_clock(1000);
+    wait_calls          = 0;
+    last_wait           = 0;
+    wait_increases      = true;
+    const auto start_at = m5::utility::millis();
+    EXPECT_FALSE(net::syncTime(NO_SERVER, 1, 3000, on_wait));
+    const auto elapsed = m5::utility::elapsedSince(start_at);
+    EXPECT_GE(elapsed, 3000U);
+    EXPECT_LT(elapsed, 4000U);
+    EXPECT_GE(wait_calls, 2);
+    EXPECT_LE(wait_calls, 4);
+    EXPECT_TRUE(wait_increases);
+    EXPECT_LE(time(nullptr), 1010) << "the clock is left alone";
+
+    // A failure does not get in the way of the next one
+    EXPECT_TRUE(net::syncTime(net::NTP_SERVERS_JP, net::NTP_SERVER_COUNT));
+    EXPECT_GT(time(nullptr), EPOCH_2026);
+    net::end();
+}
+
+TEST(Ntp, KeepsTimeZone)
+{
+    if (!has_test_network()) {
+        GTEST_SKIP() << "M5UTILITY_TEST_SSID is not set";
+    }
+    setenv("TZ", "JST-9", 1);
+    tzset();
+    EXPECT_TRUE(net::begin(station_config()));
+    EXPECT_TRUE(net::syncTime(net::NTP_SERVERS_JP, net::NTP_SERVER_COUNT));
+    net::end();
+
+    EXPECT_STREQ(getenv("TZ"), "JST-9");
+    const time_t now = time(nullptr);
+    tm utc{}, local{};
+    gmtime_r(&now, &utc);
+    localtime_r(&now, &local);
+    EXPECT_EQ((local.tm_hour - utc.tm_hour + 24) % 24, 9) << "time() is UTC, localtime() is the time zone";
 }

@@ -44,12 +44,12 @@
 #endif
 
 #if defined(ESP_PLATFORM)
-#if __has_include(<esp_netif_sntp.h>) || __has_include(<esp_sntp.h>)
-#define M5UTILITY_NET_HAS_SNTP 1
+#if __has_include(<esp_netif.h>) && __has_include(<lwip/sockets.h>)
+#define M5UTILITY_NET_HAS_NTP 1
 #endif
 #endif
-#if !defined(M5UTILITY_NET_HAS_SNTP)
-#define M5UTILITY_NET_HAS_SNTP 0
+#if !defined(M5UTILITY_NET_HAS_NTP)
+#define M5UTILITY_NET_HAS_NTP 0
 #endif
 
 namespace m5 {
@@ -81,6 +81,14 @@ void stop_wifi();
 bool is_station_connected();
 bool wifi_ip(uint32_t& addr);  // Network byte order
 uint8_t wifi_clients();
+
+// ntp.cpp
+constexpr size_t NTP_PACKET_SIZE{48};
+// The server sends the cookie back, so a reply to something else can be told apart
+void build_ntp_request(uint8_t (&packet)[NTP_PACKET_SIZE], const uint64_t cookie);
+// unix_us is the time at the arrival of the reply, in microseconds since 1970
+bool parse_ntp_reply(int64_t& unix_us, const uint8_t* packet, const size_t len, const uint64_t cookie,
+                     const uint32_t round_trip_us);
 
 // ethernet.cpp
 bool start_ethernet(const config_t& cfg, const board_config_t& board);

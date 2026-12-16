@@ -9,6 +9,7 @@
 #include <gtest/gtest.h>
 #include <m5_utility/net/net.hpp>
 #include <m5_utility/net/net_internal.hpp>
+#include <m5_utility/net/ntp.hpp>
 
 #include <cstring>
 #include <string>
@@ -16,9 +17,12 @@
 using m5::utility::net::board_config_t;
 using m5::utility::net::config_t;
 using m5::utility::net::Mode;
+using m5::utility::net::detail::build_ntp_request;
 using m5::utility::net::detail::driver_t;
 using m5::utility::net::detail::format_ip;
 using m5::utility::net::detail::is_valid_config;
+using m5::utility::net::detail::NTP_PACKET_SIZE;
+using m5::utility::net::detail::parse_ntp_reply;
 using m5::utility::net::detail::try_in_order;
 
 namespace {
@@ -235,4 +239,143 @@ TEST(NetIp, Format)
     EXPECT_STREQ(buf, "");
     EXPECT_FALSE(format_ip(nullptr, 16, address(192, 168, 4, 1)));
     EXPECT_FALSE(format_ip(buf, 0, address(192, 168, 4, 1)));
+}
+
+namespace {
+
+constexpr uint64_t COOKIE{0x0123456789ABCDEFULL};
+constexpr uint32_t NTP_2026{3976214400UL};  // 2026-01-01 00:00:00 UTC, in seconds since 1900
+constexpr int64_t UNIX_2026_US{1767225600LL * 1000000};
+
+struct ntp_reply_t {
+    uint8_t packet[NTP_PACKET_SIZE]{};
+
+    ntp_reply_t()
+    {
+        packet[0] = 0x24;  // No leap second warning, version 4, server
+        packet[1] = 2;     // Stratum
+        put(24, 0x01234567, 0x89ABCDEF);
+        put(32, NTP_2026, 0);
+        put(40, NTP_2026, 0);
+    }
+    void put(const size_t offset, const uint32_t seconds, const uint32_t fraction)
+    {
+        for (size_t i = 0; i < 4; ++i) {
+            packet[offset + i]     = static_cast<uint8_t>(seconds >> (24 - 8 * i));
+            packet[offset + 4 + i] = static_cast<uint8_t>(fraction >> (24 - 8 * i));
+        }
+    }
+    bool parse(int64_t& unix_us, const uint32_t round_trip_us = 0) const
+    {
+        return parse_ntp_reply(unix_us, packet, sizeof(packet), COOKIE, round_trip_us);
+    }
+    bool rejected() const
+    {
+        int64_t unix_us{-1};
+        return !parse(unix_us) && unix_us == -1;
+    }
+};
+
+}  // namespace
+
+TEST(NetNtp, Request)
+{
+    uint8_t packet[NTP_PACKET_SIZE]{};
+    std::memset(packet, 0xFF, sizeof(packet));
+    build_ntp_request(packet, COOKIE);
+    EXPECT_EQ(packet[0], 0x23) << "version 4, client";
+    for (size_t i = 1; i < 40; ++i) {
+        EXPECT_EQ(packet[i], 0) << i;
+    }
+    const uint8_t expected[8]{0x01, 0x23, 0x45, 0x67, 0x89, 0xAB, 0xCD, 0xEF};
+    EXPECT_EQ(std::memcmp(packet + 40, expected, sizeof(expected)), 0);
+}
+
+TEST(NetNtp, Reply)
+{
+    ntp_reply_t reply{};
+    int64_t unix_us{};
+    EXPECT_TRUE(reply.parse(unix_us));
+    EXPECT_EQ(unix_us, UNIX_2026_US);
+
+    // Half of the way there and back
+    EXPECT_TRUE(reply.parse(unix_us, 30000));
+    EXPECT_EQ(unix_us, UNIX_2026_US + 15000);
+
+    // The server held the request for 0.25 seconds, which is not a part of the way
+    reply.put(40, NTP_2026, 0x40000000);
+    EXPECT_TRUE(reply.parse(unix_us, 270000));
+    EXPECT_EQ(unix_us, UNIX_2026_US + 250000 + 10000);
+
+    // A server that claims more than the whole round trip
+    EXPECT_TRUE(reply.parse(unix_us, 100000));
+    EXPECT_EQ(unix_us, UNIX_2026_US + 250000);
+}
+
+TEST(NetNtp, ReplyAfter2036)
+{
+    // The seconds start from 0 again at 2036-02-07 06:28:16 UTC
+    ntp_reply_t reply{};
+    int64_t unix_us{};
+    reply.put(32, 0xFFFFFFFF, 0);
+    reply.put(40, 0xFFFFFFFF, 0);
+    EXPECT_TRUE(reply.parse(unix_us));
+    EXPECT_EQ(unix_us, 2085978495LL * 1000000);
+    reply.put(32, 1, 0);
+    reply.put(40, 1, 0);
+    EXPECT_TRUE(reply.parse(unix_us));
+    EXPECT_EQ(unix_us, 2085978497LL * 1000000);
+}
+
+TEST(NetNtp, ReplyRejected)
+{
+    const ntp_reply_t good{};
+    int64_t unix_us{-1};
+    EXPECT_FALSE(parse_ntp_reply(unix_us, nullptr, NTP_PACKET_SIZE, COOKIE, 0));
+    EXPECT_FALSE(parse_ntp_reply(unix_us, good.packet, NTP_PACKET_SIZE - 1, COOKIE, 0));
+    EXPECT_FALSE(parse_ntp_reply(unix_us, good.packet, NTP_PACKET_SIZE, COOKIE + 1, 0)) << "reply to something else";
+    EXPECT_EQ(unix_us, -1);
+
+    ntp_reply_t reply{};
+    reply.packet[0] = 0x23;
+    EXPECT_TRUE(reply.rejected()) << "not from a server";
+    reply.packet[0] = 0xE4;
+    EXPECT_TRUE(reply.rejected()) << "the server is not synchronized";
+
+    reply           = ntp_reply_t{};
+    reply.packet[1] = 0;
+    EXPECT_TRUE(reply.rejected()) << "kiss-o'-death";
+    reply.packet[1] = 16;
+    EXPECT_TRUE(reply.rejected()) << "the server is not synchronized";
+
+    reply = ntp_reply_t{};
+    reply.put(40, 0, 0);
+    EXPECT_TRUE(reply.rejected()) << "no time";
+}
+
+TEST(NetNtp, ReplyAccepted)
+{
+    ntp_reply_t reply{};
+    int64_t unix_us{};
+    reply.packet[0] = 0x1C;
+    EXPECT_TRUE(reply.parse(unix_us)) << "version 3";
+    reply.packet[0] = 0x64;
+    EXPECT_TRUE(reply.parse(unix_us)) << "a leap second is announced";
+    reply.packet[1] = 15;
+    EXPECT_TRUE(reply.parse(unix_us));
+    // A longer packet has extension fields
+    uint8_t longer[NTP_PACKET_SIZE + 20]{};
+    std::memcpy(longer, reply.packet, NTP_PACKET_SIZE);
+    EXPECT_TRUE(parse_ntp_reply(unix_us, longer, sizeof(longer), COOKIE, 0));
+}
+
+TEST(NetNtp, ServerLists)
+{
+    using namespace m5::utility::net;
+    for (const auto* servers : {NTP_SERVERS_JP, NTP_SERVERS_US, NTP_SERVERS_EU, NTP_SERVERS_CN}) {
+        for (size_t i = 0; i < NTP_SERVER_COUNT; ++i) {
+            EXPECT_FALSE(std::string(servers[i]).empty());
+            EXPECT_STRNE(servers[i], servers[(i + 1) % NTP_SERVER_COUNT]);
+        }
+    }
 }
