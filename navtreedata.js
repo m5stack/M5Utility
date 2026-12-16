@@ -53,7 +53,7 @@ var NAVTREE =
 var NAVTREEINDEX =
 [
 "_m5_utility_8hpp.html",
-"library__log_8cpp.html#a6d92f8ddc68ec78653fc747ae5f5cc11"
+"extension_8hpp.html#aeb2c3431bbb2f1bf34c882a7d6f145c1"
 ];
 
 var SYNCONMSG = 'click to disable panel synchronisation';
