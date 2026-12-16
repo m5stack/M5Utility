@@ -19,13 +19,27 @@
 #include <esp_event.h>
 #include <esp_netif.h>
 #include <esp_wifi.h>
-#if defined(ARDUINO) && defined(CONFIG_ESP_WIFI_REMOTE_ENABLED)
+// ESP32-P4 has no radio: ESP-Hosted runs Wi-Fi on a companion chip over SDIO. The Arduino core starts it in
+// WiFi.begin(), which is not used here. On ESP-IDF, esp_hosted starts by itself with the pins of its Kconfig
+#if defined(ARDUINO) && defined(CONFIG_IDF_TARGET_ESP32P4) && defined(CONFIG_ESP_WIFI_REMOTE_ENABLED)
 #include <esp32-hal-hosted.h>
+#define M5UTILITY_NET_START_HOSTED 1
+#else
+#define M5UTILITY_NET_START_HOSTED 0
 #endif
 
 namespace {
 
 constexpr uint32_t POLL_INTERVAL_MS{20};
+constexpr uint32_t START_TIMEOUT_MS{3000};
+constexpr uint32_t STOP_TIMEOUT_MS{1000};
+// The firmware of the companion chip keeps its event handlers at esp_wifi_deinit(), so that every event arrives once
+// more after each esp_wifi_init(). Initialize only once there. Elsewhere, deinitializing gives the memory back
+#if defined(CONFIG_IDF_TARGET_ESP32P4)
+constexpr bool KEEP_DRIVER{true};
+#else
+constexpr bool KEEP_DRIVER{false};
+#endif
 
 // Written by begin()/end() only, except for the flags, which the event handler shares
 esp_netif_t* wifi_netif{};
@@ -33,6 +47,7 @@ esp_event_handler_instance_t wifi_handler{};
 esp_event_handler_instance_t ip_handler{};
 bool driver_initialized{};
 std::atomic<bool> keep_connecting{false};
+std::atomic<bool> started{false};
 std::atomic<bool> got_ip{false};
 
 void on_event(void*, esp_event_base_t base, int32_t id, void*)
@@ -43,7 +58,13 @@ void on_event(void*, esp_event_base_t base, int32_t id, void*)
         } else if (id == IP_EVENT_STA_LOST_IP) {
             got_ip = false;
         }
+    } else if (id == WIFI_EVENT_AP_START) {
+        started = true;
+    } else if (id == WIFI_EVENT_AP_STOP || id == WIFI_EVENT_STA_STOP) {
+        started = false;
+        got_ip  = false;
     } else if (id == WIFI_EVENT_STA_START) {
+        started = true;
         if (keep_connecting) {
             esp_wifi_connect();
         }
@@ -57,6 +78,18 @@ void on_event(void*, esp_event_base_t base, int32_t id, void*)
     }
 }
 
+bool wait_for(const std::atomic<bool>& flag, const bool value, const uint32_t timeout_ms)
+{
+    const auto start_at = m5::utility::millis();
+    while (flag != value) {
+        if (m5::utility::hasElapsed(start_at, timeout_ms)) {
+            return false;
+        }
+        m5::utility::delay(POLL_INTERVAL_MS);
+    }
+    return true;
+}
+
 bool succeeded(const esp_err_t err, const char* what)
 {
     if (err != ESP_OK) {
@@ -66,19 +99,48 @@ bool succeeded(const esp_err_t err, const char* what)
     return true;
 }
 
-// What fails here is cleaned up by stop_wifi()
-bool initialize_driver(const wifi_mode_t mode)
+// Started once and left running: stop_wifi() does not stop it
+bool start_hosted(const m5::utility::net::board_config_t& board)
 {
+#if M5UTILITY_NET_START_HOSTED
+    const int8_t* pins = board.sdio;
+    if (pins[0] >= 0 && !hostedIsInitialized() &&
+        !hostedSetPins(pins[0], pins[1], pins[2], pins[3], pins[4], pins[5], pins[6])) {
+        M5_LIB_LOGE("hostedSetPins failed");
+        return false;
+    }
+    if (!hostedInitWiFi()) {
+        M5_LIB_LOGE("hostedInitWiFi failed");
+        return false;
+    }
+#else
+    (void)board;
+#endif
+    return true;
+}
+
+// What fails here is cleaned up by stop_wifi()
+bool initialize_driver(const wifi_mode_t mode, const m5::utility::net::board_config_t& board)
+{
+    if (!start_hosted(board)) {
+        return false;
+    }
     wifi_netif = (mode == WIFI_MODE_AP) ? esp_netif_create_default_wifi_ap() : esp_netif_create_default_wifi_sta();
     if (!wifi_netif) {
         M5_LIB_LOGE("Failed to create the network interface");
         return false;
     }
-    const wifi_init_config_t init_cfg = WIFI_INIT_CONFIG_DEFAULT();
-    if (!succeeded(esp_wifi_init(&init_cfg), "esp_wifi_init")) {
-        return false;
+    if (!driver_initialized) {
+        wifi_init_config_t init_cfg = WIFI_INIT_CONFIG_DEFAULT();
+#if M5UTILITY_NET_START_HOSTED
+        init_cfg.nvs_enable = false;  // As the Arduino core does with ESP-Hosted
+#endif
+        if (!succeeded(esp_wifi_init(&init_cfg), "esp_wifi_init")) {
+            return false;
+        }
+        driver_initialized = true;
     }
-    driver_initialized = true;
+    started = false;
     return succeeded(
                esp_event_handler_instance_register(WIFI_EVENT, ESP_EVENT_ANY_ID, on_event, nullptr, &wifi_handler),
                "WIFI_EVENT") &&
@@ -106,9 +168,9 @@ namespace detail {
 
 #if M5UTILITY_NET_HAS_WIFI
 
-bool start_station(const config_t& cfg, const board_config_t&)
+bool start_station(const config_t& cfg, const board_config_t& board)
 {
-    if (!initialize_driver(WIFI_MODE_STA)) {
+    if (!initialize_driver(WIFI_MODE_STA, board)) {
         return false;
     }
     if (cfg.station_ssid[0]) {
@@ -122,24 +184,21 @@ bool start_station(const config_t& cfg, const board_config_t&)
         M5_LIB_LOGI("Use the stored Wi-Fi config");
     }
 
-    got_ip              = false;
-    keep_connecting     = true;
-    const auto start_at = m5::utility::millis();
+    got_ip          = false;
+    keep_connecting = true;
     if (!succeeded(esp_wifi_start(), "esp_wifi_start")) {
         return false;
     }
-    while (!got_ip && !m5::utility::hasElapsed(start_at, cfg.station_timeout_ms)) {
-        m5::utility::delay(POLL_INTERVAL_MS);
-    }
-    if (!got_ip) {
+    if (!wait_for(got_ip, true, cfg.station_timeout_ms)) {
         M5_LIB_LOGW("Station: no connection within %u ms", static_cast<unsigned>(cfg.station_timeout_ms));
+        return false;
     }
-    return got_ip;
+    return true;
 }
 
-bool start_access_point(const config_t& cfg, const board_config_t&)
+bool start_access_point(const config_t& cfg, const board_config_t& board)
 {
-    if (!initialize_driver(WIFI_MODE_AP)) {
+    if (!initialize_driver(WIFI_MODE_AP, board)) {
         return false;
     }
     wifi_config_t wifi_cfg{};
@@ -148,14 +207,24 @@ bool start_access_point(const config_t& cfg, const board_config_t&)
     wifi_cfg.ap.channel        = cfg.access_point_channel;
     wifi_cfg.ap.max_connection = cfg.access_point_max_clients;
     wifi_cfg.ap.authmode       = cfg.access_point_password[0] ? WIFI_AUTH_WPA2_PSK : WIFI_AUTH_OPEN;
-    return succeeded(esp_wifi_set_config(WIFI_IF_AP, &wifi_cfg), "esp_wifi_set_config") &&
-           succeeded(esp_wifi_start(), "esp_wifi_start");
+    if (!succeeded(esp_wifi_set_config(WIFI_IF_AP, &wifi_cfg), "esp_wifi_set_config") ||
+        !succeeded(esp_wifi_start(), "esp_wifi_start")) {
+        return false;
+    }
+    if (!wait_for(started, true, START_TIMEOUT_MS)) {
+        M5_LIB_LOGE("The access point did not start");
+        return false;
+    }
+    return true;
 }
 
 void stop_wifi()
 {
-    // No more reconnecting, and no more events, before anything is taken apart
     keep_connecting = false;
+    // The stop is done when its event has arrived. Taking things apart before that races with the event handlers
+    if (driver_initialized && esp_wifi_stop() == ESP_OK && !wait_for(started, false, STOP_TIMEOUT_MS)) {
+        M5_LIB_LOGW("No event of the stop");
+    }
     if (wifi_handler) {
         esp_event_handler_instance_unregister(WIFI_EVENT, ESP_EVENT_ANY_ID, wifi_handler);
         wifi_handler = nullptr;
@@ -164,8 +233,7 @@ void stop_wifi()
         esp_event_handler_instance_unregister(IP_EVENT, ESP_EVENT_ANY_ID, ip_handler);
         ip_handler = nullptr;
     }
-    if (driver_initialized) {
-        esp_wifi_stop();
+    if (driver_initialized && !KEEP_DRIVER) {
         esp_wifi_deinit();
         driver_initialized = false;
     }

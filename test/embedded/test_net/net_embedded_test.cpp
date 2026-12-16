@@ -14,10 +14,13 @@
 
 #include <esp_event.h>
 #include <esp_netif.h>
+#include <lwip/netdb.h>
+#include <lwip/sockets.h>
 #include <nvs.h>
 #include <nvs_flash.h>
 
 #include <cstring>
+#include <string>
 
 #if !defined(M5UTILITY_TEST_SSID)
 #define M5UTILITY_TEST_SSID ""
@@ -70,6 +73,39 @@ net::config_t station_config()
     net::config_t cfg{};
     cfg.useStation(M5UTILITY_TEST_SSID, M5UTILITY_TEST_PASS);
     return cfg;
+}
+
+// Name resolution and TCP: the first line of the reply to an HTTP request
+std::string http_status_line(const char* host)
+{
+    addrinfo hints{};
+    hints.ai_family   = AF_INET;
+    hints.ai_socktype = SOCK_STREAM;
+    addrinfo* found{};
+    if (getaddrinfo(host, "80", &hints, &found) != 0 || !found) {
+        return "name not resolved";
+    }
+    const int fd = socket(found->ai_family, found->ai_socktype, 0);
+    std::string result{"not connected"};
+    if (fd >= 0) {
+        timeval timeout{};
+        timeout.tv_sec = 10;
+        setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout));
+        setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &timeout, sizeof(timeout));
+        if (connect(fd, found->ai_addr, found->ai_addrlen) == 0) {
+            const std::string request = std::string("GET / HTTP/1.0\r\nHost: ") + host + "\r\n\r\n";
+            char buf[64]{};
+            result = "no reply";
+            if (send(fd, request.c_str(), request.size(), 0) == static_cast<int>(request.size()) &&
+                recv(fd, buf, sizeof(buf) - 1, 0) > 0) {
+                result = buf;
+                result = result.substr(0, result.find('\r'));
+            }
+        }
+        close(fd);
+    }
+    freeaddrinfo(found);
+    return result;
 }
 
 }  // namespace
@@ -168,6 +204,18 @@ TEST(Net, Station)
     }
 }
 
+TEST(Net, StationReachesInternet)
+{
+    if (!has_test_network()) {
+        GTEST_SKIP() << "M5UTILITY_TEST_SSID is not set";
+    }
+    EXPECT_TRUE(net::begin(station_config()));
+    // Any reply of the server will do: it takes the name resolution and TCP to get one
+    const std::string status = http_status_line("m5stack.com");
+    EXPECT_EQ(status.substr(0, 7), "HTTP/1.") << status;
+    net::end();
+}
+
 TEST(Net, StoredStation)
 {
     if (!has_test_network()) {
@@ -181,6 +229,20 @@ TEST(Net, StoredStation)
     cfg.useStation("", "");
     EXPECT_TRUE(net::begin(cfg));
     EXPECT_EQ(net::mode(), Mode::Station);
+    net::end();
+}
+
+TEST(Net, SwitchAtOnce)
+{
+    if (!has_test_network()) {
+        GTEST_SKIP() << "M5UTILITY_TEST_SSID is not set";
+    }
+    // Without a pause in between, the next start must not overtake the previous one
+    for (int i = 0; i < 3; ++i) {
+        EXPECT_TRUE(net::begin(access_point_config())) << i;
+        EXPECT_TRUE(net::begin(station_config())) << i;
+        EXPECT_EQ(net::mode(), Mode::Station) << i;
+    }
     net::end();
 }
 
