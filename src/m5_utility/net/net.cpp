@@ -161,7 +161,31 @@ bool format_ip(char* buf, const size_t len, const uint32_t addr)
 bool initialize_stack()
 {
 #if M5UTILITY_NET_HAS_WIFI || M5UTILITY_NET_HAS_ETHERNET
-    return nvs_flash_init() == ESP_OK && esp_netif_init() == ESP_OK && esp_event_loop_create_default() == ESP_OK;
+    // Wi-Fi keeps its calibration data and the station config in NVS. These two errors mean that the partition has
+    // to be erased before it can be used at all; with any other error the content is left alone
+    esp_err_t err = nvs_flash_init();
+    if (err == ESP_ERR_NVS_NO_FREE_PAGES || err == ESP_ERR_NVS_NEW_VERSION_FOUND) {
+        err = nvs_flash_erase();
+        if (err == ESP_OK) {
+            err = nvs_flash_init();
+        }
+    }
+    if (err != ESP_OK) {
+        M5_LIB_LOGE("nvs_flash_init: %s", esp_err_to_name(err));
+        return false;
+    }
+    // ESP_ERR_INVALID_STATE: the application (or the Arduino core) has done it already
+    err = esp_netif_init();
+    if (err != ESP_OK && err != ESP_ERR_INVALID_STATE) {
+        M5_LIB_LOGE("esp_netif_init: %s", esp_err_to_name(err));
+        return false;
+    }
+    err = esp_event_loop_create_default();
+    if (err != ESP_OK && err != ESP_ERR_INVALID_STATE) {
+        M5_LIB_LOGE("esp_event_loop_create_default: %s", esp_err_to_name(err));
+        return false;
+    }
+    return true;
 #else
     M5_LIB_LOGE("Not supported on this target");
     return false;

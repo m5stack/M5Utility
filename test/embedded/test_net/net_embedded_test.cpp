@@ -8,12 +8,191 @@
 */
 #include <gtest/gtest.h>
 #include <M5Unified.h>
+#include <M5Utility.h>
 #include <m5_utility/net/net.hpp>
 #include <m5_utility/net/ntp.hpp>
 
-using m5::utility::net::Mode;
+#include <esp_event.h>
+#include <esp_netif.h>
+#include <nvs.h>
+#include <nvs_flash.h>
+
+#include <cstring>
+
+#if !defined(M5UTILITY_TEST_SSID)
+#define M5UTILITY_TEST_SSID ""
+#endif
+#if !defined(M5UTILITY_TEST_PASS)
+#define M5UTILITY_TEST_PASS ""
+#endif
+
+namespace net = m5::utility::net;
+using net::Mode;
+
+namespace {
+
+constexpr char AP_SSID[]{"M5Utility-test"};
+constexpr char AP_PASS[]{"m5utility"};
+
+net::config_t access_point_config()
+{
+    net::config_t cfg{};
+    cfg.useAccessPoint(AP_SSID, AP_PASS);
+    return cfg;
+}
+
+void expect_not_connected()
+{
+    char buf[16]{};
+    EXPECT_EQ(net::mode(), Mode::None);
+    EXPECT_FALSE(net::isConnected());
+    EXPECT_FALSE(net::ip(buf, sizeof(buf)));
+    EXPECT_EQ(net::clients(), 0U);
+}
+
+void expect_access_point()
+{
+    char buf[16]{};
+    EXPECT_EQ(net::mode(), Mode::AccessPoint);
+    EXPECT_TRUE(net::isConnected());
+    EXPECT_TRUE(net::ip(buf, sizeof(buf)));
+    EXPECT_STREQ(buf, "192.168.4.1");
+    EXPECT_EQ(net::clients(), 0U);
+}
+
+bool has_test_network()
+{
+    return std::strlen(M5UTILITY_TEST_SSID) != 0;
+}
+
+net::config_t station_config()
+{
+    net::config_t cfg{};
+    cfg.useStation(M5UTILITY_TEST_SSID, M5UTILITY_TEST_PASS);
+    return cfg;
+}
+
+}  // namespace
 
 TEST(Net, ModeIsNoneBeforeBegin)
 {
-    EXPECT_EQ(m5::utility::net::mode(), Mode::None);
+    expect_not_connected();
+}
+
+TEST(Net, InvalidConfig)
+{
+    net::config_t cfg{};
+    cfg.useAccessPoint(AP_SSID, "7 chars");
+    EXPECT_FALSE(net::begin(cfg));
+    expect_not_connected();
+}
+
+TEST(Net, AlreadyInitialized)
+{
+    // As an application that uses the network stack for something else
+    const esp_err_t nvs = nvs_flash_init();
+    EXPECT_TRUE(nvs == ESP_OK);
+    EXPECT_EQ(esp_netif_init(), ESP_OK);
+    const esp_err_t loop = esp_event_loop_create_default();
+    EXPECT_TRUE(loop == ESP_OK || loop == ESP_ERR_INVALID_STATE);
+
+    EXPECT_TRUE(net::begin(access_point_config()));
+    expect_access_point();
+    net::end();
+
+    // Still there for the application
+    nvs_handle_t handle{};
+    EXPECT_EQ(nvs_open("m5utility", NVS_READWRITE, &handle), ESP_OK);
+    nvs_close(handle);
+    EXPECT_EQ(esp_event_loop_create_default(), ESP_ERR_INVALID_STATE);
+}
+
+TEST(Net, AccessPoint)
+{
+    EXPECT_TRUE(net::begin(access_point_config()));
+    expect_access_point();
+    net::end();
+}
+
+TEST(Net, BeginTwice)
+{
+    EXPECT_TRUE(net::begin(access_point_config()));
+    EXPECT_TRUE(net::begin(access_point_config()));
+    expect_access_point();
+    net::end();
+}
+
+TEST(Net, EndResetsState)
+{
+    EXPECT_TRUE(net::begin(access_point_config()));
+    net::end();
+    expect_not_connected();
+    net::end();
+    expect_not_connected();
+}
+
+TEST(Net, EndThenBegin)
+{
+    constexpr int REPEAT{5};
+    uint32_t after_first{}, after_last{};
+    for (int i = 0; i < REPEAT; ++i) {
+        EXPECT_TRUE(net::begin(access_point_config())) << i;
+        net::end();
+        m5::utility::delay(200);  // Let the idle task free what the deleted tasks used
+        after_last = esp_get_free_heap_size();
+        if (i == 0) {
+            after_first = after_last;
+        }
+    }
+    const int32_t lost = static_cast<int32_t>(after_first - after_last);
+    M5_LOGI("Free heap: %u -> %u", static_cast<unsigned>(after_first), static_cast<unsigned>(after_last));
+    EXPECT_LT(lost, 256 * (REPEAT - 1)) << "memory is lost at every begin/end";
+}
+
+TEST(Net, Station)
+{
+    if (!has_test_network()) {
+        GTEST_SKIP() << "M5UTILITY_TEST_SSID is not set";
+    }
+    char buf[16]{};
+    for (int i = 0; i < 2; ++i) {
+        EXPECT_TRUE(net::begin(station_config())) << i;
+        EXPECT_EQ(net::mode(), Mode::Station);
+        EXPECT_TRUE(net::isConnected());
+        EXPECT_TRUE(net::ip(buf, sizeof(buf)));
+        EXPECT_STRNE(buf, "");
+        EXPECT_STRNE(buf, "0.0.0.0");
+        EXPECT_EQ(net::clients(), 0U);
+        net::end();
+        expect_not_connected();
+    }
+}
+
+TEST(Net, StoredStation)
+{
+    if (!has_test_network()) {
+        GTEST_SKIP() << "M5UTILITY_TEST_SSID is not set";
+    }
+    EXPECT_TRUE(net::begin(station_config()));
+    net::end();
+
+    // An empty SSID uses the config that the connection above has stored
+    net::config_t cfg{};
+    cfg.useStation("", "");
+    EXPECT_TRUE(net::begin(cfg));
+    EXPECT_EQ(net::mode(), Mode::Station);
+    net::end();
+}
+
+TEST(Net, WrongSsidFallsBackToAccessPoint)
+{
+    net::config_t cfg = access_point_config();
+    cfg.useStation("M5Utility-no-such-network", "password");
+    cfg.station_timeout_ms = 5000;
+
+    const auto start_at = m5::utility::millis();
+    EXPECT_TRUE(net::begin(cfg));
+    EXPECT_LT(m5::utility::elapsedSince(start_at), 15000U);
+    expect_access_point();
+    net::end();
 }
