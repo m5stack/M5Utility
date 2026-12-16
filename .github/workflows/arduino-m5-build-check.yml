@@ -48,13 +48,14 @@ jobs:
 
         # Cross design: M5Utility has no board-specific code, so one board per
         # chip generation is enough (siblings kept commented out).
-        # NanoH2 (esp32h2) exists only in the m5stack package
+        # NanoH2 (esp32h2) and ToughC5 (esp32c5) exist only in the m5stack package
         board:
           - m5stack_core
           - m5stack_cores3
           - m5stack_nano_c6
           - m5stack_nano_h2
           - m5stack_tab5
+          - m5stack_toughc5
 #          - arduino_nesso_n1
 #          - m5stack_atom
 #          - m5stack_atoms3
@@ -75,22 +76,13 @@ jobs:
 #          - m5stack_sticks3
 
         platform-version:
-          - 3.3.7
+          - 3.3.10
 
         platform:
           - m5stack
 
         archi:
           - esp32
-
-        include:
-          # ESP32-C5. m5stack_toughc5 exists only in the m5stack package from 3.3.9,
-          # so it gets its own version instead of moving every board off 3.3.7
-          - platform-url: https://m5stack.oss-cn-shenzhen.aliyuncs.com/resource/arduino/package_m5stack_index.json
-            board: m5stack_toughc5
-            platform-version: 3.3.9
-            platform: m5stack
-            archi: esp32
 
     steps:
       - name: Checkout

@@ -70,9 +70,9 @@ jobs:
 #          - m5stack_stickc_plus
 #          - m5stack_stickc_plus2
 
-        # 3.3.8 breaks Tab5 (BOARD_SDMMC_POWER_CHANNEL undeclared); pin to 3.3.7
+        # Do not use 3.3.8: it breaks Tab5 (BOARD_SDMMC_POWER_CHANNEL undeclared), fixed in 3.3.9
         platform-version:
-          - 3.3.7
+          - 3.3.12
 
         platform:
           - esp32
