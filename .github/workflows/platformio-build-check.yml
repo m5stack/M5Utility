@@ -182,6 +182,7 @@ jobs:
           - Paper
           - CoreInk
           - Tab5
+          - CoreP4X
           - ToughC5
 
         framework:
