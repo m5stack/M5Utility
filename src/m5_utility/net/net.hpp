@@ -1,0 +1,160 @@
+/*
+ * SPDX-FileCopyrightText: 2026 M5Stack Technology CO LTD
+ *
+ * SPDX-License-Identifier: MIT
+ */
+/*!
+  @file net.hpp
+  @brief Opt-in network connection helpers for the examples of M5Unit-* (wired Ethernet / Wi-Fi station / access point)
+
+  @details
+  These helpers keep the example code short, and the same on Arduino and ESP-IDF. Treat them as a reference
+  implementation: a real application should use esp_wifi / esp_eth directly, in the way that fits it.
+
+  @note M5Utility.h does not include this header.
+  @note Include <M5Unified.h> BEFORE this header to use begin(const config_t&), which looks up the board.
+*/
+#ifndef M5_UTILITY_NET_NET_HPP
+#define M5_UTILITY_NET_NET_HPP
+
+#include <cstddef>
+#include <cstdint>
+
+namespace m5 {
+namespace utility {
+/*!
+  @namespace net
+  @brief Network connection helpers for examples
+ */
+namespace net {
+
+//! @brief How the board is connected
+enum class Mode : uint8_t {
+    None,         //!< Not connected
+    Ethernet,     //!< Wired Ethernet
+    Station,      //!< Wi-Fi station
+    AccessPoint,  //!< Wi-Fi access point
+};
+
+/*!
+  @struct config_t
+  @brief What begin() tries, in the order of wired Ethernet, station and access point
+ */
+struct config_t {
+    bool ethernet{true};                      //!< Try wired Ethernet on the boards that have it
+    uint32_t ethernet_link_timeout_ms{3000};  //!< How long to wait for the link (is a cable connected?)
+    uint32_t ethernet_ip_timeout_ms{10000};   //!< How long to wait for an address after the link is up
+    uint32_t station_timeout_ms{20000};       //!< How long to wait for the station to connect and get an address
+
+    ///@name Set by useStation() and useAccessPoint()
+    ///@note The strings have room for one more character than is valid, so that a too long one can be detected
+    ///@{
+    bool use_station{};
+    bool use_access_point{};
+    char station_ssid[34]{};
+    char station_password[66]{};
+    char access_point_ssid[34]{};
+    char access_point_password[66]{};
+    uint8_t access_point_channel{1};
+    uint8_t access_point_max_clients{4};
+    ///@}
+
+    /*!
+      @brief Try to connect as a Wi-Fi station
+      @param ssid SSID (up to 32 characters). Null or empty to use the config stored by an earlier connection
+      @param password Password. Null or empty for an open network
+     */
+    void useStation(const char* ssid, const char* password);
+    /*!
+      @brief Open a Wi-Fi access point if nothing else is connected
+      @param ssid SSID (1 to 32 characters)
+      @param password Password (8 to 63 characters). Null or empty for an open network
+      @param channel Channel (1 to 13)
+      @param max_clients How many stations can connect (1 to 10)
+     */
+    void useAccessPoint(const char* ssid, const char* password, const uint8_t channel = 1,
+                        const uint8_t max_clients = 4);
+};
+
+/*!
+  @struct board_config_t
+  @brief What begin() has to know about the board
+  @note boardConfig() fills this in. Without M5Unified, fill it in by hand
+ */
+struct board_config_t {
+    bool has_wifi{true};                         //!< False not to try Wi-Fi
+    int8_t sdio[7]{-1, -1, -1, -1, -1, -1, -1};  //!< CLK, CMD, D0, D1, D2, D3, RESET of ESP-Hosted. -1: leave as is
+    bool has_ethernet{};                         //!< True if there is a PHY on the RMII pins
+    int8_t eth_mdc{-1}, eth_mdio{-1}, eth_reset{-1};
+    int8_t eth_rmii[7]{-1, -1, -1, -1, -1, -1, -1};  //!< REF_CLK, TX_EN, TXD0, TXD1, CRS_DV, RXD0, RXD1
+    int32_t eth_phy_addr{-1};                        //!< -1 to detect
+};
+
+/*!
+  @brief Connect with the first transport that works
+  @param cfg What to try
+  @param board Board dependent settings
+  @return True if connected. False if nothing works, or cfg is invalid
+  @note Blocks until connected, up to the sum of the timeouts
+ */
+bool begin(const config_t& cfg, const board_config_t& board);
+//! @brief Disconnect. begin() can be called again
+void end();
+//! @brief The transport in use
+Mode mode();
+//! @brief Can the network be used now? (false while the link of a station or Ethernet is lost)
+bool isConnected();
+/*!
+  @brief Gets the own IPv4 address as a string
+  @param[out] buf Output buffer
+  @param len Size of buf (16 is enough for any address)
+  @return True if there is an address and it fits
+ */
+bool ip(char* buf, const size_t len);
+//! @brief How many stations are connected to the access point (0 in the other modes)
+uint8_t clients();
+
+#if defined(__M5UNIFIED_HPP__)
+//! @brief Gets the settings of the board that M5Unified has detected (call M5.begin() first)
+inline board_config_t boardConfig()
+{
+    board_config_t board{};
+#if defined(CONFIG_IDF_TARGET_ESP32P4)
+    switch (M5.getBoard()) {
+        case m5::board_t::board_M5Tab5:
+        case m5::board_t::board_M5Tab5X:
+            // M5.begin() (Arduino) or the ESP-Hosted preset (ESP-IDF) has set the SDIO pins
+            break;
+        case m5::board_t::board_M5CoreP4X: {
+            constexpr int8_t sdio[7]{43, 44, 45, 46, 47, 48, 42};
+            constexpr int8_t rmii[7]{32, 33, 41, 35, 28, 29, 30};
+            for (int i = 0; i < 7; ++i) {
+                board.sdio[i]     = sdio[i];
+                board.eth_rmii[i] = rmii[i];
+            }
+            board.has_ethernet = true;
+            board.eth_mdc      = 31;
+            board.eth_mdio     = 36;
+            board.eth_reset    = 52;
+        } break;
+        default:
+            // ESP32-P4 has no radio, and where the companion chip is (if any) is not known
+            board.has_wifi = false;
+            break;
+    }
+#endif
+    return board;
+}
+
+//! @brief Connect with the settings of the board that M5Unified has detected. @sa begin(const config_t&, const
+//! board_config_t&)
+inline bool begin(const config_t& cfg)
+{
+    return begin(cfg, boardConfig());
+}
+#endif
+
+}  // namespace net
+}  // namespace utility
+}  // namespace m5
+#endif

@@ -1,0 +1,81 @@
+/*
+ * SPDX-FileCopyrightText: 2026 M5Stack Technology CO LTD
+ *
+ * SPDX-License-Identifier: MIT
+ */
+/*!
+  @file net_internal.hpp
+  @brief Shared by the sources of the network helpers. Not for users
+*/
+#ifndef M5_UTILITY_NET_NET_INTERNAL_HPP
+#define M5_UTILITY_NET_NET_INTERNAL_HPP
+
+#include "net.hpp"
+
+#if defined(ESP_PLATFORM)
+#include <sdkconfig.h>
+#include <soc/soc_caps.h>
+#include <esp_idf_version.h>
+#endif
+
+// A component can be missing from an ESP-IDF build that limits COMPONENTS, hence the header checks.
+// SOC_WIFI_SUPPORTED does not exist in ESP-IDF 4.4 (Arduino-ESP32 2.x), which has CONFIG_ESP32_WIFI_ENABLED.
+// ESP32-P4 has esp_wifi.h even without a radio, so the header alone says nothing.
+#if defined(ESP_PLATFORM) && \
+    (SOC_WIFI_SUPPORTED || defined(CONFIG_ESP32_WIFI_ENABLED) || defined(CONFIG_ESP_WIFI_REMOTE_ENABLED))
+#if __has_include(<esp_wifi.h>) && __has_include(<nvs_flash.h>)
+#define M5UTILITY_NET_HAS_WIFI 1
+#endif
+#endif
+#if !defined(M5UTILITY_NET_HAS_WIFI)
+#define M5UTILITY_NET_HAS_WIFI 0
+#endif
+
+// esp_eth_phy_new_generic() exists from ESP-IDF 5.4
+#if defined(CONFIG_IDF_TARGET_ESP32P4)
+#if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(5, 4, 0) && __has_include(<esp_eth.h>)
+#define M5UTILITY_NET_HAS_ETHERNET 1
+#endif
+#endif
+#if !defined(M5UTILITY_NET_HAS_ETHERNET)
+#define M5UTILITY_NET_HAS_ETHERNET 0
+#endif
+
+#if defined(ESP_PLATFORM)
+#if __has_include(<esp_netif_sntp.h>) || __has_include(<esp_sntp.h>)
+#define M5UTILITY_NET_HAS_SNTP 1
+#endif
+#endif
+#if !defined(M5UTILITY_NET_HAS_SNTP)
+#define M5UTILITY_NET_HAS_SNTP 0
+#endif
+
+namespace m5 {
+namespace utility {
+namespace net {
+//! @cond INTERNAL
+namespace detail {
+
+// net.cpp
+bool initialize_stack();  // NVS, esp_netif and the default event loop
+
+// wifi.cpp
+bool start_station(const config_t& cfg, const board_config_t& board);
+bool start_access_point(const config_t& cfg, const board_config_t& board);
+void stop_wifi();
+bool is_station_connected();
+bool wifi_ip(uint32_t& addr);  // Network byte order
+uint8_t wifi_clients();
+
+// ethernet.cpp
+bool start_ethernet(const config_t& cfg, const board_config_t& board);
+void stop_ethernet();
+bool is_ethernet_connected();
+bool ethernet_ip(uint32_t& addr);  // Network byte order
+
+}  // namespace detail
+//! @endcond
+}  // namespace net
+}  // namespace utility
+}  // namespace m5
+#endif
