@@ -58,6 +58,19 @@ namespace detail {
 
 // net.cpp
 bool initialize_stack();  // NVS, esp_netif and the default event loop
+bool is_valid_config(const config_t& cfg);
+
+// The transports as functions, so that the order can be tested without hardware
+struct driver_t {
+    bool (*start_ethernet)(const config_t&, const board_config_t&);
+    void (*stop_ethernet)();
+    bool (*start_station)(const config_t&, const board_config_t&);
+    bool (*start_access_point)(const config_t&, const board_config_t&);
+    void (*stop_wifi)();
+};
+Mode try_in_order(const config_t& cfg, const board_config_t& board, const driver_t& driver);
+
+bool format_ip(char* buf, const size_t len, const uint32_t addr);  // addr is in network byte order
 
 // wifi.cpp
 bool start_station(const config_t& cfg, const board_config_t& board);

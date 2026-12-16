@@ -11,35 +11,159 @@
 #include "net_internal.hpp"
 #include "../log/library_log.hpp"
 
+#include <atomic>
+#include <cctype>
+#include <cstdio>
+#include <cstring>
+
 #if M5UTILITY_NET_HAS_WIFI || M5UTILITY_NET_HAS_ETHERNET
 #include <esp_event.h>
 #include <esp_netif.h>
 #include <nvs_flash.h>
 #endif
 
+namespace {
+
+constexpr size_t SSID_MAX{32};
+constexpr size_t PASSPHRASE_MIN{8};
+constexpr size_t PASSPHRASE_MAX{63};
+constexpr size_t KEY_LENGTH{64};  // The key itself in hexadecimal, instead of a passphrase
+constexpr uint8_t CHANNEL_MAX{13};
+constexpr uint8_t CLIENTS_MAX{10};
+
+std::atomic<m5::utility::net::Mode> current_mode{m5::utility::net::Mode::None};
+
+// A string that does not fit fills dst up to the end, which is longer than any valid one
+template <size_t N>
+void copy_string(char (&dst)[N], const char* src)
+{
+    std::memset(dst, 0, N);
+    for (size_t i = 0; src && i + 1 < N && src[i]; ++i) {
+        dst[i] = src[i];
+    }
+}
+
+bool is_valid_passphrase(const char* password)
+{
+    const size_t len = std::strlen(password);
+    return len == 0 || (len >= PASSPHRASE_MIN && len <= PASSPHRASE_MAX);
+}
+
+bool is_key(const char* password)
+{
+    if (std::strlen(password) != KEY_LENGTH) {
+        return false;
+    }
+    for (const char* p = password; *p; ++p) {
+        if (!std::isxdigit(static_cast<unsigned char>(*p))) {
+            return false;
+        }
+    }
+    return true;
+}
+
+}  // namespace
+
 namespace m5 {
 namespace utility {
 namespace net {
 
-void config_t::useStation(const char*, const char*)
+void config_t::useStation(const char* ssid, const char* password)
 {
     use_station = true;
+    copy_string(station_ssid, ssid);
+    copy_string(station_password, password);
 }
 
-void config_t::useAccessPoint(const char*, const char*, const uint8_t channel, const uint8_t max_clients)
+void config_t::useAccessPoint(const char* ssid, const char* password, const uint8_t channel, const uint8_t max_clients)
 {
-    use_access_point         = true;
+    use_access_point = true;
+    copy_string(access_point_ssid, ssid);
+    copy_string(access_point_password, password);
     access_point_channel     = channel;
     access_point_max_clients = max_clients;
 }
 
 namespace detail {
 
+bool is_valid_config(const config_t& cfg)
+{
+    if (cfg.use_station) {
+        if (std::strlen(cfg.station_ssid) > SSID_MAX) {
+            M5_LIB_LOGE("Station: the SSID is longer than 32 characters");
+            return false;
+        }
+        if (!is_valid_passphrase(cfg.station_password) && !is_key(cfg.station_password)) {
+            M5_LIB_LOGE("Station: the password has to be 8 to 63 characters (or a key of 64 hexadecimal digits)");
+            return false;
+        }
+    }
+    if (cfg.use_access_point) {
+        const size_t len = std::strlen(cfg.access_point_ssid);
+        if (len == 0 || len > SSID_MAX) {
+            M5_LIB_LOGE("Access point: the SSID has to be 1 to 32 characters");
+            return false;
+        }
+        if (!is_valid_passphrase(cfg.access_point_password)) {
+            M5_LIB_LOGE("Access point: the password has to be 8 to 63 characters");
+            return false;
+        }
+        if (cfg.access_point_channel == 0 || cfg.access_point_channel > CHANNEL_MAX) {
+            M5_LIB_LOGE("Access point: the channel has to be 1 to 13");
+            return false;
+        }
+        if (cfg.access_point_max_clients == 0 || cfg.access_point_max_clients > CLIENTS_MAX) {
+            M5_LIB_LOGE("Access point: the number of clients has to be 1 to 10");
+            return false;
+        }
+    }
+    return true;
+}
+
+Mode try_in_order(const config_t& cfg, const board_config_t& board, const driver_t& driver)
+{
+    if (cfg.ethernet && board.has_ethernet) {
+        if (driver.start_ethernet(cfg, board)) {
+            return Mode::Ethernet;
+        }
+        driver.stop_ethernet();
+    }
+    if (cfg.use_station && board.has_wifi) {
+        if (driver.start_station(cfg, board)) {
+            return Mode::Station;
+        }
+        driver.stop_wifi();
+    }
+    if (cfg.use_access_point && board.has_wifi) {
+        if (driver.start_access_point(cfg, board)) {
+            return Mode::AccessPoint;
+        }
+        driver.stop_wifi();
+    }
+    return Mode::None;
+}
+
+bool format_ip(char* buf, const size_t len, const uint32_t addr)
+{
+    if (!buf || len == 0) {
+        return false;
+    }
+    uint8_t b[4]{};
+    std::memcpy(b, &addr, sizeof(b));
+    const int written = std::snprintf(buf, len, "%u.%u.%u.%u", b[0], b[1], b[2], b[3]);
+    if (written < 0 || static_cast<size_t>(written) >= len) {
+        buf[0] = '\0';
+        return false;
+    }
+    return true;
+}
+
 bool initialize_stack()
 {
 #if M5UTILITY_NET_HAS_WIFI || M5UTILITY_NET_HAS_ETHERNET
     return nvs_flash_init() == ESP_OK && esp_netif_init() == ESP_OK && esp_event_loop_create_default() == ESP_OK;
 #else
+    M5_LIB_LOGE("Not supported on this target");
     return false;
 #endif
 }
@@ -48,38 +172,70 @@ bool initialize_stack()
 
 bool begin(const config_t& cfg, const board_config_t& board)
 {
-    if (detail::initialize_stack() && (detail::start_ethernet(cfg, board) || detail::start_station(cfg, board) ||
-                                       detail::start_access_point(cfg, board))) {
-        return true;
+    end();
+    if (!detail::is_valid_config(cfg) || !detail::initialize_stack()) {
+        return false;
     }
-    M5_LIB_LOGE("Not implemented");
-    return false;
+    const detail::driver_t driver{detail::start_ethernet, detail::stop_ethernet, detail::start_station,
+                                  detail::start_access_point, detail::stop_wifi};
+    current_mode = detail::try_in_order(cfg, board, driver);
+    if (current_mode == Mode::None) {
+        M5_LIB_LOGE("Failed to connect");
+        return false;
+    }
+    return true;
 }
 
 void end()
 {
-    detail::stop_wifi();
-    detail::stop_ethernet();
+    switch (current_mode.exchange(Mode::None)) {
+        case Mode::Ethernet:
+            detail::stop_ethernet();
+            break;
+        case Mode::Station:
+        case Mode::AccessPoint:
+            detail::stop_wifi();
+            break;
+        default:
+            break;
+    }
 }
 
 Mode mode()
 {
-    return Mode::None;
+    return current_mode;
 }
 
 bool isConnected()
 {
-    return false;
+    switch (mode()) {
+        case Mode::Ethernet:
+            return detail::is_ethernet_connected();
+        case Mode::Station:
+            return detail::is_station_connected();
+        case Mode::AccessPoint:
+            return true;
+        default:
+            return false;
+    }
 }
 
-bool ip(char*, const size_t)
+bool ip(char* buf, const size_t len)
 {
-    return false;
+    uint32_t addr{};
+    const Mode m = mode();
+    if (buf && len) {
+        buf[0] = '\0';
+    }
+    if (m == Mode::None || !(m == Mode::Ethernet ? detail::ethernet_ip(addr) : detail::wifi_ip(addr)) || addr == 0) {
+        return false;
+    }
+    return detail::format_ip(buf, len, addr);
 }
 
 uint8_t clients()
 {
-    return 0;
+    return mode() == Mode::AccessPoint ? detail::wifi_clients() : 0;
 }
 
 }  // namespace net
