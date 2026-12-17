@@ -28,7 +28,7 @@ constexpr size_t NTP_SERVER_COUNT{3};
 ///@{
 constexpr const char* NTP_SERVERS_JP[NTP_SERVER_COUNT]{"ntp.nict.jp", "ntp.jst.mfeed.ad.jp", "time.cloudflare.com"};
 constexpr const char* NTP_SERVERS_US[NTP_SERVER_COUNT]{"time.cloudflare.com", "time.nist.gov", "time-a-g.nist.gov"};
-constexpr const char* NTP_SERVERS_EU[NTP_SERVER_COUNT]{"time.cloudflare.com", "ptbtime1.ptb.de", "ntp.ripe.net"};
+constexpr const char* NTP_SERVERS_EU[NTP_SERVER_COUNT]{"time.cloudflare.com", "ptbtime1.ptb.de", "ptbtime4.ptb.de"};
 constexpr const char* NTP_SERVERS_CN[NTP_SERVER_COUNT]{"ntp.aliyun.com", "ntp.tencent.com", "ntp1.nim.ac.cn"};
 ///@}
 

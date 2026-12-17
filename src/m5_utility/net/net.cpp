@@ -140,7 +140,11 @@ bool is_valid_config(const config_t& cfg)
 
 Mode try_in_order(const config_t& cfg, const board_config_t& board, const driver_t& driver)
 {
-    if (cfg.ethernet && board.has_ethernet) {
+    const bool try_ethernet = cfg.ethernet && board.has_ethernet;
+    if (!try_ethernet && !cfg.use_station && !cfg.use_access_point) {
+        M5_LIB_LOGE("Nothing to try: call useStation() or useAccessPoint()");
+    }
+    if (try_ethernet) {
         if (driver.start_ethernet(cfg, board)) {
             return Mode::Ethernet;
         }

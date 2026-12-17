@@ -11,9 +11,37 @@
   These helpers keep the example code short, and the same on Arduino and ESP-IDF. Treat them as a reference
   implementation: a real application should use esp_wifi / esp_eth directly, in the way that fits it.
 
+  @code
+  #include <M5Unified.h>
+  #include <M5Utility.h>
+  #include <m5_utility/net/net.hpp>
+  namespace net = m5::utility::net;
+
+  net::config_t cfg{};
+  cfg.useStation("ssid", "password");         // If it cannot connect ...
+  cfg.useAccessPoint("M5-demo", "12345678");  // ... open an access point
+  if (net::begin(cfg)) {
+      char ip[16]{};
+      net::ip(ip, sizeof(ip));
+  }
+  @endcode
+
   @note M5Utility.h does not include this header.
   @note On ESP32-P4 (Tab5, CoreP4X), include <M5Unified.h> BEFORE this header to use begin(const config_t&), which
-  looks up the board. The others do not need M5Unified.
+  looks up the board (M5GFX 0.2.28 or later). The others do not need M5Unified.
+  @note Do not use <WiFi.h> or <ETH.h> to connect as well. Servers and clients on top of the connection (WebServer,
+  esp_http_server, sockets etc.) are fine.
+  @note The reason of a failure is in the log. Build with M5_LOG_LEVEL=2 or more to see it.
+
+  @par What the boards need
+  - Chips with Wi-Fi: nothing
+  - Tab5: Arduino-ESP32 3.3.1 or later. On ESP-IDF, the project needs esp_wifi_remote and esp_hosted in its
+    idf_component.yml, and in its sdkconfig CONFIG_SLAVE_IDF_TARGET_ESP32C6, CONFIG_ESP32P4_TAB5_C6_BOARD and
+    CONFIG_ESP_HOSTED_SDIO_RESET_ACTIVE_HIGH (and on ESP-IDF 6.1 CONFIG_ESP_HOSTED_DFLT_TASK_FROM_SPIRAM and
+    CONFIG_ESP_HOSTED_MEMPOOL_PREFER_SPIRAM). ESP-IDF 5.5 needs a Component Manager of 2.5 or later for that
+  - CoreP4X: wired Ethernet needs ESP-IDF 5.4 or later (Arduino-ESP32 3.2 or later). Wi-Fi with the add-on board has not
+    been tested. See boardConfigCoreP4X()
+  - ESP32-H2: no Wi-Fi. begin() returns false
 */
 #ifndef M5_UTILITY_NET_NET_HPP
 #define M5_UTILITY_NET_NET_HPP
@@ -128,6 +156,8 @@ uint8_t clients();
   net::begin(cfg, board);
   @endcode
   On ESP-IDF, the SDIO pins of the add-on board have to be set in sdkconfig as well
+  @warning Wi-Fi with the add-on board has not been tested. Without the board, each attempt takes 3.5 seconds and about
+  9 KB of memory that is not given back (sdmmc_card_init() of ESP-IDF, fixed in its master branch)
  */
 board_config_t boardConfigCoreP4X();
 
