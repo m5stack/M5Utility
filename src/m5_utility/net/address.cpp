@@ -250,7 +250,7 @@ bool wants_dhcp6(const progress_t& p, const bool prefer_ipv6, const bool can_ipv
     if (!can_ipv4) {
         return true;  // Early, so that the first router advertisement starts it
     }
-    return p.ipv6 != Ipv6Kind::None && (prefer_ipv6 || p.since_ipv6_ms >= FAMILY_WAIT_MS / 2);
+    return p.ipv6 != Ipv6Kind::None && (prefer_ipv6 || p.since_ipv6_ms >= DHCP6_DELAY_MS);
 }
 
 bool wait_for_address(const AddressState& state, const bool prefer_ipv6, const uint32_t timeout_ms,

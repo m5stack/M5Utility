@@ -147,6 +147,8 @@ struct progress_t {
 // How long one family waits for the other. Measured on Wi-Fi: up to 4.6 seconds apart, and lwIP asks the router again
 // only every 4 seconds if a packet gets lost
 constexpr uint32_t FAMILY_WAIT_MS{10000};
+// How long IPv6 is alone before it asks for a DNS server, if IPv4 is preferred
+constexpr uint32_t DHCP6_DELAY_MS{1000};
 // Is that enough to call it connected? can_ipv4 and can_ipv6 are false if such an address never comes in this build
 bool is_complete(const progress_t& p, const bool prefer_ipv6, const bool can_ipv4, const bool can_ipv6);
 // Which family to try first. Returns how many of them there are

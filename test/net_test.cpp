@@ -22,6 +22,7 @@ using m5::utility::net::Mode;
 using m5::utility::net::detail::AddressState;
 using m5::utility::net::detail::arrange_dns;
 using m5::utility::net::detail::build_ntp_request;
+using m5::utility::net::detail::DHCP6_DELAY_MS;
 using m5::utility::net::detail::dns_server_t;
 using m5::utility::net::detail::driver_t;
 using m5::utility::net::detail::family_order;
@@ -604,24 +605,27 @@ TEST(NetAddress, WaitAsksForDnsOnce)
 
 TEST(NetAddress, WantsDhcp6)
 {
-    constexpr uint32_t half{FAMILY_WAIT_MS / 2};
+    // All of it has to fit into the time of Ethernet: the address, and asking the router again (both up to 4 seconds)
+    EXPECT_LT(4000 + DHCP6_DELAY_MS + 4000, config_t{}.ethernet_ip_timeout_ms);
     for (auto&& kind : {Ipv6Kind::UniqueLocal, Ipv6Kind::Global}) {
         EXPECT_TRUE(wants_dhcp6(progress(false, kind, false, 0), true, true));
         EXPECT_TRUE(wants_dhcp6(progress(false, kind, false, 0), false, false));
-        EXPECT_FALSE(wants_dhcp6(progress(false, kind, false, half - 1), false, true)) << "IPv4 is on its way";
-        EXPECT_TRUE(wants_dhcp6(progress(false, kind, false, half), false, true));
+        EXPECT_FALSE(wants_dhcp6(progress(false, kind, false, DHCP6_DELAY_MS - 1), false, true))
+            << "IPv4 is on its way";
+        EXPECT_TRUE(wants_dhcp6(progress(false, kind, false, DHCP6_DELAY_MS), false, true));
         for (auto&& prefer : {false, true}) {
-            EXPECT_FALSE(wants_dhcp6(progress(false, kind, true, half), prefer, true)) << "there is a server";
-            EXPECT_FALSE(wants_dhcp6(progress(true, kind, false, half), prefer, true)) << "it would be overwritten";
+            EXPECT_FALSE(wants_dhcp6(progress(false, kind, true, DHCP6_DELAY_MS), prefer, true)) << "there is a server";
+            EXPECT_FALSE(wants_dhcp6(progress(true, kind, false, DHCP6_DELAY_MS), prefer, true))
+                << "it would be overwritten";
         }
     }
-    EXPECT_FALSE(wants_dhcp6(progress(false, Ipv6Kind::None, false, half), true, true));
+    EXPECT_FALSE(wants_dhcp6(progress(false, Ipv6Kind::None, false, DHCP6_DELAY_MS), true, true));
 
     // Nothing to wait for without IPv4: the first router advertisement can start it then
     EXPECT_TRUE(wants_dhcp6(progress(false, Ipv6Kind::None, false, 0), false, false));
 
     // The server of IPv4 is there some time before its address
-    progress_t p = progress(false, Ipv6Kind::Global, false, half);
+    progress_t p = progress(false, Ipv6Kind::Global, false, DHCP6_DELAY_MS);
     p.ipv4_dns   = true;
     EXPECT_FALSE(wants_dhcp6(p, true, true));
     EXPECT_FALSE(wants_dhcp6(p, false, true));
