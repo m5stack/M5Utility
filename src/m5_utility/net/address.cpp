@@ -12,7 +12,33 @@
 #include <cstdio>
 #include <cstring>
 
+#if defined(ESP_PLATFORM)
+#include <freertos/FreeRTOS.h>
+#endif
+
 namespace {
+
+#if defined(ESP_PLATFORM)
+portMUX_TYPE address_mux = portMUX_INITIALIZER_UNLOCKED;
+#endif
+
+// An IPv6 address is too long for std::atomic. Nothing but a few copies while it is locked
+struct lock_t {
+    lock_t()
+    {
+#if defined(ESP_PLATFORM)
+        portENTER_CRITICAL(&address_mux);
+#endif
+    }
+    ~lock_t()
+    {
+#if defined(ESP_PLATFORM)
+        portEXIT_CRITICAL(&address_mux);
+#endif
+    }
+    lock_t(const lock_t&) = delete;
+    lock_t& operator=(const lock_t&) = delete;
+};
 
 constexpr size_t GROUPS{8};  // An IPv6 address has 8 groups of 16 bits
 
@@ -128,6 +154,127 @@ size_t family_order(Family (&families)[2], const bool prefer_ipv6, const bool ha
     }
     return count;
 }
+
+void AddressState::clear()
+{
+    const decltype(_data) none{};
+    const lock_t lock{};
+    _data = none;
+}
+
+void AddressState::setIpv4(const uint32_t address)
+{
+    const auto now = m5::utility::millis();
+    const lock_t lock{};
+    if (_data.ipv4 == 0) {
+        _data.ipv4_at = now;
+    }
+    _data.ipv4 = address;
+}
+
+void AddressState::addIpv6(const ipv6_t& address)
+{
+    const Ipv6Kind kind = ipv6_kind(address);
+    const auto now      = m5::utility::millis();
+    const lock_t lock{};
+    if (kind == Ipv6Kind::Global) {
+        if (!_data.has_global) {
+            _data.global_at = now;
+        }
+        _data.global     = address;
+        _data.has_global = true;
+    } else if (kind == Ipv6Kind::UniqueLocal) {
+        if (!_data.has_unique_local) {
+            _data.unique_local_at = now;
+        }
+        _data.unique_local     = address;
+        _data.has_unique_local = true;
+    }
+}
+
+bool AddressState::any() const
+{
+    const lock_t lock{};
+    return _data.ipv4 != 0 || _data.has_global || _data.has_unique_local;
+}
+
+bool AddressState::get(char* buf, const size_t len, const Family family, const bool prefer_ipv6) const
+{
+    if (!buf || len == 0) {
+        return false;
+    }
+    buf[0] = '\0';
+    uint32_t ipv4{};
+    ipv6_t ipv6{};
+    bool has_ipv6{};
+    {
+        const lock_t lock{};
+        ipv4     = _data.ipv4;
+        ipv6     = _data.has_global ? _data.global : _data.unique_local;
+        has_ipv6 = _data.has_global || _data.has_unique_local;
+    }
+    const bool use_ipv4 = ipv4 != 0 && family != Family::IPv6;
+    const bool use_ipv6 = has_ipv6 && family != Family::IPv4;
+    if (use_ipv6 && (prefer_ipv6 || !use_ipv4)) {
+        return format_ipv6(buf, len, ipv6);
+    }
+    return use_ipv4 && format_ip(buf, len, ipv4);
+}
+
+progress_t AddressState::progress(const bool dns) const
+{
+    progress_t p{};
+    p.dns = dns;
+    const lock_t lock{};
+    const auto now = m5::utility::millis();  // Within the lock: an address must not be newer than this
+    if (_data.ipv4 != 0) {
+        p.ipv4          = true;
+        p.since_ipv4_ms = static_cast<uint32_t>(m5::utility::elapsedSince(_data.ipv4_at, now));
+    }
+    if (_data.has_global) {
+        p.ipv6          = Ipv6Kind::Global;
+        p.since_ipv6_ms = static_cast<uint32_t>(m5::utility::elapsedSince(_data.global_at, now));
+    } else if (_data.has_unique_local) {
+        p.ipv6          = Ipv6Kind::UniqueLocal;
+        p.since_ipv6_ms = static_cast<uint32_t>(m5::utility::elapsedSince(_data.unique_local_at, now));
+    }
+    return p;
+}
+
+bool wait_for_address(const AddressState& state, const bool prefer_ipv6, const uint32_t timeout_ms)
+{
+    return wait_until(
+               [&state, prefer_ipv6]() {
+                   return is_complete(state.progress(has_dns()), prefer_ipv6, M5UTILITY_NET_HAS_IPV4 != 0,
+                                      M5UTILITY_NET_HAS_IPV6 != 0);
+               },
+               timeout_ms) ||
+           state.any();
+}
+
+#if M5UTILITY_NET_HAS_WIFI || M5UTILITY_NET_HAS_ETHERNET
+
+void start_ipv6(esp_netif_t* netif)
+{
+#if M5UTILITY_NET_HAS_IPV6
+    // The link-local address makes lwIP ask the router for the others
+    succeeded(esp_netif_create_ip6_linklocal(netif), "esp_netif_create_ip6_linklocal");
+#else
+    (void)netif;
+#endif
+}
+
+void receive_ipv6(AddressState& state, const esp_netif_t* netif, const void* event_data)
+{
+    const auto* event = static_cast<const ip_event_got_ip6_t*>(event_data);
+    if (event && event->esp_netif == netif) {
+        ipv6_t address{};
+        std::memcpy(address.bytes, event->ip6_info.ip.addr, sizeof(address.bytes));
+        state.addIpv6(address);
+    }
+}
+
+#endif
 
 }  // namespace detail
 }  // namespace net

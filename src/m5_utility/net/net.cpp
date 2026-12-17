@@ -31,6 +31,7 @@ constexpr uint8_t CHANNEL_MAX{13};
 constexpr uint8_t CLIENTS_MAX{10};
 
 std::atomic<m5::utility::net::Mode> current_mode{m5::utility::net::Mode::None};
+std::atomic<bool> prefer_ipv6{false};  // As in the last begin()
 
 // A string that does not fit fills dst up to the end, which is longer than any valid one
 template <size_t N>
@@ -209,6 +210,10 @@ bool begin(const config_t& cfg, const board_config_t& board)
     if (!detail::is_valid_config(cfg) || !detail::initialize_stack()) {
         return false;
     }
+    prefer_ipv6 = cfg.prefer_ipv6;
+    if (cfg.prefer_ipv6 && !M5UTILITY_NET_HAS_IPV6) {
+        M5_LIB_LOGW("prefer_ipv6 is ignored: this build has no IPv6 (CONFIG_LWIP_IPV6, CONFIG_LWIP_IPV6_AUTOCONFIG)");
+    }
     const detail::driver_t driver{detail::start_ethernet, detail::stop_ethernet, detail::start_station,
                                   detail::start_access_point, detail::stop_wifi};
     current_mode = detail::try_in_order(cfg, board, driver);
@@ -253,17 +258,20 @@ bool isConnected()
     }
 }
 
-bool ip(char* buf, const size_t len)
+bool ip(char* buf, const size_t len, const Family family)
 {
-    uint32_t addr{};
-    const Mode m = mode();
     if (buf && len) {
         buf[0] = '\0';
     }
-    if (m == Mode::None || !(m == Mode::Ethernet ? detail::ethernet_ip(addr) : detail::wifi_ip(addr)) || addr == 0) {
-        return false;
+    switch (mode()) {
+        case Mode::Ethernet:
+            return detail::ethernet_ip(buf, len, family, prefer_ipv6);
+        case Mode::Station:
+        case Mode::AccessPoint:
+            return detail::wifi_ip(buf, len, family, prefer_ipv6);
+        default:
+            return false;
     }
-    return detail::format_ip(buf, len, addr);
 }
 
 uint8_t clients()

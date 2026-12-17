@@ -31,6 +31,13 @@
 #define M5UTILITY_NET_HAS_IPV4 0
 #endif
 
+// Without the autoconfiguration there are no addresses to wait for (ESP-IDF: off unless the project turns it on)
+#if defined(CONFIG_LWIP_IPV6) && defined(CONFIG_LWIP_IPV6_AUTOCONFIG)
+#define M5UTILITY_NET_HAS_IPV6 1
+#else
+#define M5UTILITY_NET_HAS_IPV6 0
+#endif
+
 // A component can be missing from an ESP-IDF build that limits COMPONENTS, hence the header checks.
 // SOC_WIFI_SUPPORTED does not exist in ESP-IDF 4.4 (Arduino-ESP32 2.x), which has CONFIG_ESP32_WIFI_ENABLED.
 // ESP32-P4 has esp_wifi.h even without a radio, so the header alone says nothing.
@@ -68,6 +75,7 @@
 
 #if M5UTILITY_NET_HAS_WIFI || M5UTILITY_NET_HAS_ETHERNET
 #include <esp_err.h>
+#include <esp_netif.h>
 #endif
 
 namespace m5 {
@@ -138,12 +146,49 @@ bool is_complete(const progress_t& p, const bool prefer_ipv6, const bool can_ipv
 // Which family to try first. Returns how many of them there are
 size_t family_order(Family (&families)[2], const bool prefer_ipv6, const bool has_ipv4, const bool has_ipv6);
 
+// The own addresses of one transport. The event task writes them, any task reads them. They are copies, because end()
+// can destroy the interface while another task asks for the address
+class AddressState {
+public:
+    void clear();
+    void setIpv4(const uint32_t address);  // Network byte order, 0 if it is lost
+    void addIpv6(const ipv6_t& address);   // Keeps the latest global and the latest unique local one
+    bool any() const;
+    // Writes an empty string if there is no such address, or it does not fit
+    bool get(char* buf, const size_t len, const Family family, const bool prefer_ipv6) const;
+    progress_t progress(const bool dns) const;
+
+private:
+    struct {
+        uint32_t ipv4{};
+        ipv6_t global{};
+        ipv6_t unique_local{};
+        bool has_global{};
+        bool has_unique_local{};
+        // When the first one of each arrived
+        elapsed_time_t ipv4_at{};
+        elapsed_time_t global_at{};
+        elapsed_time_t unique_local_at{};
+    } _data{};
+};
+// False if there is no address at all in time. An address of the other family will do then
+bool wait_for_address(const AddressState& state, const bool prefer_ipv6, const uint32_t timeout_ms);
+#if M5UTILITY_NET_HAS_WIFI || M5UTILITY_NET_HAS_ETHERNET
+// When the link is up. The addresses arrive with IP_EVENT_GOT_IP6
+void start_ipv6(esp_netif_t* netif);
+// IP_EVENT_GOT_IP6. Ignores the other interfaces
+void receive_ipv6(AddressState& state, const esp_netif_t* netif, const void* event_data);
+#endif
+
+// dns.cpp
+bool has_dns();  // Is any server set?
+
 // wifi.cpp
 bool start_station(const config_t& cfg, const board_config_t& board);
 bool start_access_point(const config_t& cfg, const board_config_t& board);
 void stop_wifi();
 bool is_station_connected();
-bool wifi_ip(uint32_t& addr);  // Network byte order
+bool wifi_ip(char* buf, const size_t len, const Family family, const bool prefer_ipv6);
 uint8_t wifi_clients();
 
 // ntp.cpp
@@ -158,7 +203,7 @@ bool parse_ntp_reply(int64_t& unix_us, const uint8_t* packet, const size_t len, 
 bool start_ethernet(const config_t& cfg, const board_config_t& board);
 void stop_ethernet();
 bool is_ethernet_connected();
-bool ethernet_ip(uint32_t& addr);  // Network byte order
+bool ethernet_ip(char* buf, const size_t len, const Family family, const bool prefer_ipv6);
 
 }  // namespace detail
 //! @endcond

@@ -43,9 +43,7 @@ bool driver_started{};
 // Shared with the event handler
 std::atomic<bool> link_up{false};
 std::atomic<bool> stopped{false};
-// The own address (network byte order), 0 while there is none. It is a copy, because end() can destroy the interface
-// while another task asks for the address
-std::atomic<uint32_t> address{0};
+m5::utility::net::detail::AddressState addresses{};
 
 void on_event(void*, esp_event_base_t base, int32_t id, void* data)
 {
@@ -54,7 +52,7 @@ void on_event(void*, esp_event_base_t base, int32_t id, void* data)
         if (id == IP_EVENT_ETH_GOT_IP || id == IP_EVENT_ETH_LOST_IP) {
             const auto* event = static_cast<const ip_event_got_ip_t*>(data);
             if (event && event->esp_netif == eth_netif) {
-                address = (id == IP_EVENT_ETH_GOT_IP) ? event->ip_info.ip.addr : 0;
+                addresses.setIpv4(id == IP_EVENT_ETH_GOT_IP ? event->ip_info.ip.addr : 0);
             }
         }
         return;
@@ -66,7 +64,7 @@ void on_event(void*, esp_event_base_t base, int32_t id, void* data)
         link_up = true;
     } else if (id == ETHERNET_EVENT_DISCONNECTED || id == ETHERNET_EVENT_STOP) {
         link_up = false;
-        address = 0;
+        addresses.clear();
         if (id == ETHERNET_EVENT_STOP) {
             stopped = true;
         }
@@ -160,7 +158,7 @@ bool start_ethernet(const config_t& cfg, const board_config_t& board)
                     static_cast<unsigned long>(cfg.ethernet_link_timeout_ms));
         return false;
     }
-    if (!wait_until([] { return address != 0; }, cfg.ethernet_ip_timeout_ms)) {
+    if (!wait_for_address(addresses, cfg.prefer_ipv6, cfg.ethernet_ip_timeout_ms)) {
         M5_LIB_LOGW("Ethernet: no address within %lu ms", static_cast<unsigned long>(cfg.ethernet_ip_timeout_ms));
         return false;
     }
@@ -206,18 +204,17 @@ void stop_ethernet()
     phy     = nullptr;
     mac     = nullptr;
     link_up = false;
-    address = 0;
+    addresses.clear();
 }
 
 bool is_ethernet_connected()
 {
-    return link_up && address != 0;
+    return link_up && addresses.any();
 }
 
-bool ethernet_ip(uint32_t& addr)
+bool ethernet_ip(char* buf, const size_t len, const Family family, const bool prefer_ipv6)
 {
-    addr = address;
-    return addr != 0;
+    return addresses.get(buf, len, family, prefer_ipv6);
 }
 
 #else
@@ -237,7 +234,7 @@ bool is_ethernet_connected()
     return false;
 }
 
-bool ethernet_ip(uint32_t&)
+bool ethernet_ip(char*, const size_t, const Family, const bool)
 {
     return false;
 }

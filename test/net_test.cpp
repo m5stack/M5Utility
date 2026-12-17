@@ -19,6 +19,7 @@ using m5::utility::net::config_t;
 using m5::utility::net::Family;
 using m5::utility::net::IP_LENGTH;
 using m5::utility::net::Mode;
+using m5::utility::net::detail::AddressState;
 using m5::utility::net::detail::build_ntp_request;
 using m5::utility::net::detail::driver_t;
 using m5::utility::net::detail::family_order;
@@ -34,6 +35,7 @@ using m5::utility::net::detail::NTP_PACKET_SIZE;
 using m5::utility::net::detail::parse_ntp_reply;
 using m5::utility::net::detail::progress_t;
 using m5::utility::net::detail::try_in_order;
+using m5::utility::net::detail::wait_for_address;
 
 namespace {
 
@@ -272,23 +274,29 @@ TEST(NetBoard, WithoutM5Unified)
 }
 #endif
 
+namespace {
+
+uint32_t make_ipv4(const uint8_t a, const uint8_t b, const uint8_t c, const uint8_t d)
+{
+    const uint8_t bytes[4]{a, b, c, d};
+    uint32_t address{};
+    std::memcpy(&address, bytes, sizeof(address));
+    return address;
+}
+
+}  // namespace
+
 TEST(NetIp, Format)
 {
-    auto address = [](const uint8_t a, const uint8_t b, const uint8_t c, const uint8_t d) {
-        const uint8_t bytes[4]{a, b, c, d};
-        uint32_t addr{};
-        std::memcpy(&addr, bytes, sizeof(addr));
-        return addr;
-    };
     char buf[16]{};
-    EXPECT_TRUE(format_ip(buf, sizeof(buf), address(192, 168, 4, 1)));
+    EXPECT_TRUE(format_ip(buf, sizeof(buf), make_ipv4(192, 168, 4, 1)));
     EXPECT_STREQ(buf, "192.168.4.1");
-    EXPECT_TRUE(format_ip(buf, 16, address(255, 255, 255, 255)));
+    EXPECT_TRUE(format_ip(buf, 16, make_ipv4(255, 255, 255, 255)));
     EXPECT_STREQ(buf, "255.255.255.255");
-    EXPECT_FALSE(format_ip(buf, 15, address(255, 255, 255, 255)));
+    EXPECT_FALSE(format_ip(buf, 15, make_ipv4(255, 255, 255, 255)));
     EXPECT_STREQ(buf, "");
-    EXPECT_FALSE(format_ip(nullptr, 16, address(192, 168, 4, 1)));
-    EXPECT_FALSE(format_ip(buf, 0, address(192, 168, 4, 1)));
+    EXPECT_FALSE(format_ip(nullptr, 16, make_ipv4(192, 168, 4, 1)));
+    EXPECT_FALSE(format_ip(buf, 0, make_ipv4(192, 168, 4, 1)));
 }
 
 namespace {
@@ -412,6 +420,159 @@ TEST(NetComplete, OnlyOneFamilyIsPossible)
     EXPECT_TRUE(is_complete(progress(false, Ipv6Kind::UniqueLocal, true, 0), false, false, true));
     EXPECT_FALSE(is_complete(progress(false, Ipv6Kind::UniqueLocal, false, FAMILY_WAIT_MS - 1), false, false, true));
     EXPECT_TRUE(is_complete(progress(false, Ipv6Kind::UniqueLocal, false, FAMILY_WAIT_MS), false, false, true));
+}
+
+namespace {
+
+constexpr uint32_t ADDRESS_WAIT_MS{30};
+
+// The address as a string, empty if there is none
+std::string get(const AddressState& state, const Family family, const bool prefer_ipv6 = false)
+{
+    char buf[IP_LENGTH]{"garbage"};
+    const bool result = state.get(buf, sizeof(buf), family, prefer_ipv6);
+    EXPECT_EQ(result, buf[0] != '\0');
+    return buf;
+}
+
+}  // namespace
+
+TEST(NetAddress, Preference)
+{
+    AddressState state{};
+    EXPECT_FALSE(state.any());
+    for (auto&& family : {Family::Any, Family::IPv4, Family::IPv6}) {
+        EXPECT_EQ(get(state, family), "");
+    }
+
+    state.setIpv4(make_ipv4(192, 168, 1, 10));
+    EXPECT_TRUE(state.any());
+    for (auto&& prefer : {false, true}) {
+        EXPECT_EQ(get(state, Family::Any, prefer), "192.168.1.10") << prefer;
+        EXPECT_EQ(get(state, Family::IPv4, prefer), "192.168.1.10") << prefer;
+        EXPECT_EQ(get(state, Family::IPv6, prefer), "") << prefer;
+    }
+
+    state.addIpv6(make_ipv6(0x2001, 0xdb8, 0, 0, 0, 0, 0, 1));
+    EXPECT_EQ(get(state, Family::Any, false), "192.168.1.10");
+    EXPECT_EQ(get(state, Family::Any, true), "2001:db8::1");
+    for (auto&& prefer : {false, true}) {
+        EXPECT_EQ(get(state, Family::IPv4, prefer), "192.168.1.10") << prefer;
+        EXPECT_EQ(get(state, Family::IPv6, prefer), "2001:db8::1") << prefer;
+    }
+
+    char small[16]{"garbage"};
+    EXPECT_FALSE(state.get(small, 8, Family::IPv6, false));
+    EXPECT_STREQ(small, "");
+    EXPECT_FALSE(state.get(nullptr, 16, Family::Any, false));
+}
+
+TEST(NetAddress, GlobalBeforeUniqueLocal)
+{
+    const ipv6_t unique_local = make_ipv6(0xfd00, 0, 0, 0, 0, 0, 0, 1);
+    const ipv6_t global       = make_ipv6(0x2001, 0xdb8, 0, 0, 0, 0, 0, 1);
+
+    AddressState state{};
+    state.addIpv6(unique_local);
+    EXPECT_TRUE(state.any());
+    EXPECT_EQ(get(state, Family::IPv6), "fd00::1");
+    EXPECT_EQ(state.progress(false).ipv6, Ipv6Kind::UniqueLocal);
+    state.addIpv6(global);
+    EXPECT_EQ(get(state, Family::IPv6), "2001:db8::1");
+    EXPECT_EQ(state.progress(false).ipv6, Ipv6Kind::Global);
+
+    state.clear();
+    state.addIpv6(global);
+    state.addIpv6(unique_local);
+    EXPECT_EQ(get(state, Family::IPv6), "2001:db8::1");
+    EXPECT_EQ(state.progress(false).ipv6, Ipv6Kind::Global);
+}
+
+TEST(NetAddress, LateIpv4)
+{
+    AddressState state{};
+    state.addIpv6(make_ipv6(0x2001, 0xdb8, 0, 0, 0, 0, 0, 1));
+    EXPECT_EQ(get(state, Family::Any), "2001:db8::1");
+    EXPECT_TRUE(state.any());
+    state.setIpv4(make_ipv4(192, 168, 1, 10));
+    EXPECT_TRUE(state.any());
+    EXPECT_EQ(get(state, Family::Any), "192.168.1.10");
+}
+
+TEST(NetAddress, LostIpv4)
+{
+    AddressState state{};
+    state.setIpv4(make_ipv4(192, 168, 1, 10));
+    state.addIpv6(make_ipv6(0x2001, 0xdb8, 0, 0, 0, 0, 0, 1));
+    state.setIpv4(0);
+    EXPECT_TRUE(state.any());
+    EXPECT_EQ(get(state, Family::Any), "2001:db8::1");
+    EXPECT_EQ(get(state, Family::IPv4), "");
+    EXPECT_FALSE(state.progress(false).ipv4);
+}
+
+TEST(NetAddress, LinkLocalIsIgnored)
+{
+    AddressState state{};
+    state.addIpv6(make_ipv6(0xfe80, 0, 0, 0, 0, 0, 0, 1));
+    EXPECT_FALSE(state.any());
+    EXPECT_EQ(get(state, Family::IPv6), "");
+    EXPECT_EQ(state.progress(false).ipv6, Ipv6Kind::None);
+}
+
+TEST(NetAddress, Progress)
+{
+    const uint32_t ipv4 = make_ipv4(192, 168, 1, 10);
+    const ipv6_t global = make_ipv6(0x2001, 0xdb8, 0, 0, 0, 0, 0, 1);
+    AddressState state{};
+    EXPECT_TRUE(state.progress(true).dns);
+    EXPECT_FALSE(state.progress(false).dns);
+
+    state.setIpv4(ipv4);
+    m5::utility::delay(ADDRESS_WAIT_MS);
+    state.addIpv6(global);
+    EXPECT_GE(state.progress(false).since_ipv4_ms, ADDRESS_WAIT_MS);
+    EXPECT_LT(state.progress(false).since_ipv6_ms, ADDRESS_WAIT_MS);
+
+    // The same address once more (DHCP renewal, router advertisement) does not start the time again
+    m5::utility::delay(ADDRESS_WAIT_MS);
+    state.setIpv4(ipv4);
+    state.addIpv6(global);
+    EXPECT_GE(state.progress(false).since_ipv4_ms, ADDRESS_WAIT_MS * 2);
+    EXPECT_GE(state.progress(false).since_ipv6_ms, ADDRESS_WAIT_MS);
+}
+
+TEST(NetAddress, Clear)
+{
+    AddressState state{};
+    state.setIpv4(make_ipv4(192, 168, 1, 10));
+    state.addIpv6(make_ipv6(0x2001, 0xdb8, 0, 0, 0, 0, 0, 1));
+    state.addIpv6(make_ipv6(0xfd00, 0, 0, 0, 0, 0, 0, 1));
+    m5::utility::delay(ADDRESS_WAIT_MS);
+    state.clear();
+    EXPECT_FALSE(state.any());
+    EXPECT_EQ(get(state, Family::Any), "");
+    EXPECT_FALSE(state.progress(false).ipv4);
+    EXPECT_EQ(state.progress(false).ipv6, Ipv6Kind::None);
+
+    state.setIpv4(make_ipv4(192, 168, 1, 10));
+    state.addIpv6(make_ipv6(0x2001, 0xdb8, 0, 0, 0, 0, 0, 1));
+    EXPECT_LT(state.progress(false).since_ipv4_ms, ADDRESS_WAIT_MS);
+    EXPECT_LT(state.progress(false).since_ipv6_ms, ADDRESS_WAIT_MS);
+}
+
+TEST(NetAddress, WaitTimesOut)
+{
+    AddressState state{};
+    auto start_at = m5::utility::millis();
+    EXPECT_FALSE(wait_for_address(state, false, ADDRESS_WAIT_MS));
+    EXPECT_GE(m5::utility::elapsedSince(start_at), ADDRESS_WAIT_MS);
+
+    // Not what was waited for, but better than nothing
+    state.addIpv6(make_ipv6(0xfd00, 0, 0, 0, 0, 0, 0, 1));
+    start_at = m5::utility::millis();
+    EXPECT_TRUE(wait_for_address(state, false, ADDRESS_WAIT_MS));
+    EXPECT_GE(m5::utility::elapsedSince(start_at), ADDRESS_WAIT_MS);
 }
 
 TEST(NetFamilyOrder, All)

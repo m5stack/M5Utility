@@ -21,7 +21,7 @@
   cfg.useStation("ssid", "password");         // If it cannot connect ...
   cfg.useAccessPoint("M5-demo", "12345678");  // ... open an access point
   if (net::begin(cfg)) {
-      char ip[16]{};
+      char ip[net::IP_LENGTH]{};
       net::ip(ip, sizeof(ip));
   }
   @endcode
@@ -156,12 +156,14 @@ Mode mode();
 //! @brief Can the network be used now? (false while the link of a station or Ethernet is lost)
 bool isConnected();
 /*!
-  @brief Gets the own IPv4 address as a string
-  @param[out] buf Output buffer
-  @param len Size of buf (16 is enough for any address)
+  @brief Gets the own address as a string
+  @param[out] buf Output buffer. Empty if there is no such address, or it does not fit
+  @param len Size of buf (IP_LENGTH is enough for any address)
+  @param family Which address, if there is one of each kind
   @return True if there is an address and it fits
+  @note An IPv6 address comes without brackets. A URL needs them: http://[2001:db8::1234]/
  */
-bool ip(char* buf, const size_t len);
+bool ip(char* buf, const size_t len, const Family family = Family::Any);
 //! @brief How many stations are connected to the access point (0 in the other modes)
 uint8_t clients();
 

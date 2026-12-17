@@ -37,6 +37,10 @@
 #if !defined(M5UTILITY_TEST_LAN_CABLE)
 #define M5UTILITY_TEST_LAN_CABLE ""
 #endif
+// "1" if the test network gives global or unique local IPv6 addresses (and IPv4 addresses as well)
+#if !defined(M5UTILITY_TEST_IPV6)
+#define M5UTILITY_TEST_IPV6 ""
+#endif
 
 namespace net = m5::utility::net;
 using net::Mode;
@@ -75,6 +79,23 @@ void expect_access_point()
 bool has_test_network()
 {
     return std::strlen(M5UTILITY_TEST_SSID) != 0;
+}
+
+bool has_ipv6_network()
+{
+    return std::strcmp(M5UTILITY_TEST_IPV6, "1") == 0;
+}
+
+std::string own_ip(const net::Family family = net::Family::Any)
+{
+    char buf[net::IP_LENGTH]{};
+    EXPECT_EQ(net::ip(buf, sizeof(buf), family), buf[0] != '\0');
+    return buf;
+}
+
+bool is_ipv6(const std::string& address)
+{
+    return address.find(':') != std::string::npos;
 }
 
 net::config_t station_config()
@@ -230,7 +251,9 @@ TEST(Net, Station)
     }
     char buf[16]{};
     for (int i = 0; i < 2; ++i) {
+        const auto start_at = m5::utility::millis();
         EXPECT_TRUE(net::begin(station_config())) << i;
+        M5_LOGI("Station: %lu ms", static_cast<unsigned long>(m5::utility::elapsedSince(start_at)));
         EXPECT_EQ(net::mode(), Mode::Station);
         EXPECT_TRUE(net::isConnected());
         EXPECT_TRUE(net::ip(buf, sizeof(buf)));
@@ -239,6 +262,56 @@ TEST(Net, Station)
         EXPECT_EQ(net::clients(), 0U);
         net::end();
         expect_not_connected();
+    }
+}
+
+TEST(Net, StationIpv6)
+{
+    if (!has_test_network() || !has_ipv6_network()) {
+        GTEST_SKIP() << "M5UTILITY_TEST_IPV6 is not 1";
+    }
+    EXPECT_TRUE(net::begin(station_config()));
+    // IPv4 is the default. IPv6 comes on its own, before or after that
+    EXPECT_FALSE(is_ipv6(own_ip())) << own_ip();
+    const auto start_at = m5::utility::millis();
+    while (own_ip(net::Family::IPv6).empty() && !m5::utility::hasElapsed(start_at, 10000)) {
+        m5::utility::delay(100);
+    }
+    M5_LOGI("IPv6 address %lu ms after begin()", static_cast<unsigned long>(m5::utility::elapsedSince(start_at)));
+    EXPECT_TRUE(is_ipv6(own_ip(net::Family::IPv6)));
+    EXPECT_FALSE(is_ipv6(own_ip())) << own_ip();
+    EXPECT_EQ(own_ip(net::Family::IPv4), own_ip());
+
+    // Longer than the buffer for an IPv4 address: nothing rather than a part
+    char small[16]{"garbage"};
+    if (own_ip(net::Family::IPv6).size() >= sizeof(small)) {
+        EXPECT_FALSE(net::ip(small, sizeof(small), net::Family::IPv6));
+        EXPECT_STREQ(small, "");
+    }
+    net::end();
+    expect_not_connected();
+}
+
+TEST(Net, StationPrefersIpv6)
+{
+    if (!has_test_network() || !has_ipv6_network()) {
+        GTEST_SKIP() << "M5UTILITY_TEST_IPV6 is not 1";
+    }
+    net::config_t cfg = station_config();
+    cfg.prefer_ipv6   = true;
+    for (int i = 0; i < 2; ++i) {
+        const auto start_at = m5::utility::millis();
+        EXPECT_TRUE(net::begin(cfg)) << i;
+        M5_LOGI("Station with IPv6: %lu ms", static_cast<unsigned long>(m5::utility::elapsedSince(start_at)));
+        EXPECT_TRUE(is_ipv6(own_ip())) << i;
+        EXPECT_FALSE(is_ipv6(own_ip(net::Family::IPv4))) << i;
+
+        // Nothing of it is left for the next connection
+        EXPECT_TRUE(net::begin(station_config())) << i;
+        EXPECT_FALSE(is_ipv6(own_ip())) << i;
+        net::end();
+        expect_not_connected();
+        EXPECT_EQ(own_ip(net::Family::IPv6), "") << i;
     }
 }
 
