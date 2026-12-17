@@ -121,10 +121,10 @@ net::config_t station_config()
 }
 
 // Name resolution and TCP: the first line of the reply to an HTTP request
-std::string http_status_line(const char* host)
+std::string http_status_line(const char* host, const int family = AF_INET)
 {
     addrinfo hints{};
-    hints.ai_family   = AF_INET;
+    hints.ai_family   = family;
     hints.ai_socktype = SOCK_STREAM;
     addrinfo* found{};
     if (getaddrinfo(host, "80", &hints, &found) != 0 || !found) {
@@ -357,6 +357,20 @@ TEST(Net, StationReachesInternet)
     net::end();
 }
 
+TEST(Net, ReachesInternetOverIpv6)
+{
+    if (!has_test_network() || std::strcmp(M5UTILITY_TEST_IPV6_INTERNET, "1") != 0) {
+        GTEST_SKIP() << "M5UTILITY_TEST_IPV6_INTERNET is not 1";
+    }
+    net::config_t cfg = station_config();
+    cfg.prefer_ipv6   = true;
+    EXPECT_TRUE(net::begin(cfg));
+    EXPECT_TRUE(wait_for_ipv6());
+    const std::string status = http_status_line("www.google.com", AF_INET6);
+    EXPECT_EQ(status.substr(0, 7), "HTTP/1.") << status;
+    net::end();
+}
+
 TEST(Net, StoredStation)
 {
     if (!has_test_network()) {
@@ -552,18 +566,25 @@ TEST(Ntp, DnsServerOverwritten)
     if (!has_test_network()) {
         GTEST_SKIP() << "M5UTILITY_TEST_SSID is not set";
     }
+    // A network with IPv6 Internet advertises DNS servers of its own, and that can come in between at any time
+    const bool advertised = std::strcmp(M5UTILITY_TEST_IPV6_INTERNET, "1") == 0;
     // As a router advertisement does it, with a server that does not answer (2001:db8::/32 is for documentation)
     const ip_addr_t silent = server_address("2001:db8::1");
     EXPECT_TRUE(net::begin(station_config()));
     const std::string router = dns_server(0);
-    for (int i = 0; i < 2; ++i) {
+    EXPECT_FALSE(is_ipv6(router)) << router;
+    constexpr int REPEAT{3};
+    int in_order{};
+    for (int i = 0; i < REPEAT; ++i) {
         dns_setserver(0, &silent);
         const auto start_at = m5::utility::millis();
         EXPECT_TRUE(net::syncTime(net::NTP_SERVERS_JP, net::NTP_SERVER_COUNT)) << i;
         EXPECT_LT(m5::utility::elapsedSince(start_at), 4000U) << i;
-        EXPECT_EQ(dns_server(0), router) << i;
-        EXPECT_EQ(dns_server(1), "2001:DB8::1") << i;
+        const bool ok = dns_server(0) == router && (advertised || dns_server(1) == "2001:DB8::1");
+        M5_LOGI("DNS servers: %s %s", dns_server(0).c_str(), dns_server(1).c_str());
+        in_order += ok ? 1 : 0;
     }
+    EXPECT_GE(in_order, advertised ? 1 : REPEAT);
     net::end();
     for (uint8_t i = 0; i < DNS_MAX_SERVERS; ++i) {
         EXPECT_TRUE(ip_addr_isany(dns_getserver(i))) << dns_server(i) << " is left";
@@ -575,14 +596,20 @@ TEST(Ntp, DnsServerOfTheApplication)
     if (!has_test_network()) {
         GTEST_SKIP() << "M5UTILITY_TEST_SSID is not set";
     }
+    const bool advertised  = std::strcmp(M5UTILITY_TEST_IPV6_INTERNET, "1") == 0;  // As above
     const ip_addr_t own    = server_address("1.1.1.1");
     const ip_addr_t silent = server_address("2001:db8::1");
     EXPECT_TRUE(net::begin(station_config()));
-    dns_setserver(0, &own);
-    dns_setserver(1, &silent);
-    EXPECT_TRUE(net::syncTime(net::NTP_SERVERS_JP, net::NTP_SERVER_COUNT));
-    EXPECT_EQ(dns_server(0), "1.1.1.1");
-    EXPECT_EQ(dns_server(1), "2001:DB8::1");
+    constexpr int REPEAT{3};
+    int untouched{};
+    for (int i = 0; i < REPEAT; ++i) {
+        dns_setserver(0, &own);
+        dns_setserver(1, &silent);
+        EXPECT_TRUE(net::syncTime(net::NTP_SERVERS_JP, net::NTP_SERVER_COUNT)) << i;
+        M5_LOGI("DNS servers: %s %s", dns_server(0).c_str(), dns_server(1).c_str());
+        untouched += (dns_server(0) == "1.1.1.1" && dns_server(1) == "2001:DB8::1") ? 1 : 0;
+    }
+    EXPECT_GE(untouched, advertised ? 1 : REPEAT);
     net::end();
 }
 #endif
