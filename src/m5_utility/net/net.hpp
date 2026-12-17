@@ -89,7 +89,7 @@ struct config_t {
     uint32_t ethernet_link_timeout_ms{3000};  //!< How long to wait for the link (is a cable connected?)
     uint32_t ethernet_ip_timeout_ms{10000};   //!< How long to wait for an address after the link is up
     uint32_t station_timeout_ms{20000};       //!< How long to wait for the station to connect and get an address
-    bool prefer_ipv6{};  //!< Use IPv6 if the network has both. Waits for an IPv6 address for up to 5 seconds then
+    bool prefer_ipv6{};  //!< Use IPv6 if the network has both. Waits for an IPv6 address for up to 10 seconds then
 
     ///@name Set by useStation() and useAccessPoint()
     ///@note The strings have room for one more character than is valid, so that a too long one can be detected

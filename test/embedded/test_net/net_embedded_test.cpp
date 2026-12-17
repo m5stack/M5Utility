@@ -42,6 +42,10 @@
 #if !defined(M5UTILITY_TEST_IPV6)
 #define M5UTILITY_TEST_IPV6 ""
 #endif
+// "1" if the test network reaches the Internet over IPv6
+#if !defined(M5UTILITY_TEST_IPV6_INTERNET)
+#define M5UTILITY_TEST_IPV6_INTERNET ""
+#endif
 
 namespace net = m5::utility::net;
 using net::Mode;
@@ -97,6 +101,16 @@ std::string own_ip(const net::Family family = net::Family::Any)
 bool is_ipv6(const std::string& address)
 {
     return address.find(':') != std::string::npos;
+}
+
+// With prefer_ipv6. The address can come after begin(), if a packet got lost
+bool wait_for_ipv6()
+{
+    const auto start_at = m5::utility::millis();
+    while (own_ip(net::Family::IPv6).empty() && !m5::utility::hasElapsed(start_at, 15000)) {
+        m5::utility::delay(100);
+    }
+    return is_ipv6(own_ip());
 }
 
 net::config_t station_config()
@@ -319,7 +333,7 @@ TEST(Net, StationPrefersIpv6)
         const auto start_at = m5::utility::millis();
         EXPECT_TRUE(net::begin(cfg)) << i;
         M5_LOGI("Station with IPv6: %lu ms", static_cast<unsigned long>(m5::utility::elapsedSince(start_at)));
-        EXPECT_TRUE(is_ipv6(own_ip())) << i;
+        EXPECT_TRUE(wait_for_ipv6()) << i;
         EXPECT_FALSE(is_ipv6(own_ip(net::Family::IPv4))) << i;
 
         // Nothing of it is left for the next connection
@@ -573,6 +587,106 @@ TEST(Ntp, DnsServerOfTheApplication)
 }
 #endif
 
+namespace {
+
+// From a wrong clock. Returns how long it took, or 0 if it has failed
+uint32_t sync_with(const char* server, const uint32_t timeout_ms = 15000)
+{
+    set_clock(1000);
+    const auto start_at    = m5::utility::millis();
+    const bool result      = net::syncTime(&server, 1, timeout_ms);
+    const uint32_t elapsed = static_cast<uint32_t>(m5::utility::elapsedSince(start_at));
+    M5_LOGI("%s: %s, %lu ms", server, result ? "ok" : "failed", static_cast<unsigned long>(elapsed));
+    EXPECT_EQ(time(nullptr) > EPOCH_2026, result);
+    return result ? elapsed : 0;
+}
+
+net::config_t prefer_ipv6_config()
+{
+    net::config_t cfg = station_config();
+    cfg.prefer_ipv6   = true;
+    return cfg;
+}
+
+}  // namespace
+
+TEST(Ntp, Ipv4OnlyServer)
+{
+    if (!has_test_network() || !has_ipv6_network()) {
+        GTEST_SKIP() << "M5UTILITY_TEST_IPV6 is not 1";
+    }
+    EXPECT_TRUE(net::begin(prefer_ipv6_config()));
+    EXPECT_TRUE(wait_for_ipv6());
+    // It has no IPv6 address, which the DNS server says at once
+    uint32_t elapsed{};
+    // Once more if a packet gets lost
+    for (int i = 0; i < 3 && (elapsed == 0 || elapsed >= 2000); ++i) {
+        elapsed = sync_with("ntp.jst.mfeed.ad.jp");
+    }
+    EXPECT_GT(elapsed, 0U);
+    EXPECT_LT(elapsed, 2000U);
+    EXPECT_GT(sync_with("133.243.238.243"), 0U) << "ntp.nict.jp as an IPv4 address";
+    net::end();
+}
+
+#if LWIP_IPV4 && LWIP_IPV6
+TEST(Ntp, FallsBackToIpv4)
+{
+    if (!has_test_network() || !has_ipv6_network() || std::strcmp(M5UTILITY_TEST_IPV6_INTERNET, "1") == 0) {
+        GTEST_SKIP() << "Needs a network with IPv6 addresses that do not reach the Internet";
+    }
+    // A router in such a network can leave the IPv6 addresses out of its answers
+    const ip_addr_t public_dns = server_address("1.1.1.1");
+    EXPECT_TRUE(net::begin(prefer_ipv6_config()));
+    EXPECT_TRUE(wait_for_ipv6());
+    dns_setserver(0, &public_dns);
+    EXPECT_GE(sync_with("ntp.nict.jp"), 1500U) << "asked over IPv6 first";
+    net::end();
+
+    // Not with the default
+    EXPECT_TRUE(net::begin(station_config()));
+    dns_setserver(0, &public_dns);
+    uint32_t elapsed{};
+    for (int i = 0; i < 3 && (elapsed == 0 || elapsed >= 1500); ++i) {
+        elapsed = sync_with("ntp.nict.jp");
+    }
+    EXPECT_GT(elapsed, 0U);
+    EXPECT_LT(elapsed, 1500U);
+    net::end();
+}
+#endif
+
+TEST(Ntp, Ipv6Literal)
+{
+    if (!has_test_network() || !has_ipv6_network()) {
+        GTEST_SKIP() << "M5UTILITY_TEST_IPV6 is not 1";
+    }
+    EXPECT_TRUE(net::begin(prefer_ipv6_config()));
+    const auto start_at = m5::utility::millis();
+    EXPECT_EQ(sync_with("2001:db8::1", 3000), 0U) << "nobody answers there";
+    const auto elapsed = m5::utility::elapsedSince(start_at);
+    EXPECT_GE(elapsed, 3000U);
+    EXPECT_LT(elapsed, 4000U);
+    net::end();
+}
+
+TEST(Ntp, OverIpv6)
+{
+    if (!has_test_network() || std::strcmp(M5UTILITY_TEST_IPV6_INTERNET, "1") != 0) {
+        GTEST_SKIP() << "M5UTILITY_TEST_IPV6_INTERNET is not 1";
+    }
+    // time.cloudflare.com as an address, so that it cannot fall back to IPv4
+    for (const auto& cfg : {station_config(), prefer_ipv6_config()}) {
+        EXPECT_TRUE(net::begin(cfg));
+        const auto start_at = m5::utility::millis();
+        while (own_ip(net::Family::IPv6).empty() && !m5::utility::hasElapsed(start_at, 10000)) {
+            m5::utility::delay(100);
+        }
+        EXPECT_GT(sync_with("2606:4700:f1::1"), 0U);
+        net::end();
+    }
+}
+
 TEST(Ntp, KeepsTimeZone)
 {
     if (!has_test_network()) {
@@ -633,7 +747,7 @@ TEST(Ethernet, PrefersIpv6)
         EXPECT_TRUE(net::begin(cfg)) << i;
         M5_LOGI("Ethernet with IPv6: %lu ms", static_cast<unsigned long>(m5::utility::elapsedSince(start_at)));
         EXPECT_EQ(net::mode(), Mode::Ethernet) << i;
-        EXPECT_TRUE(is_ipv6(own_ip())) << i;
+        EXPECT_TRUE(wait_for_ipv6()) << i;
         const std::string ipv4 = own_ip(net::Family::IPv4);
         EXPECT_FALSE(ipv4.empty()) << i;
         EXPECT_FALSE(is_ipv6(ipv4)) << i;

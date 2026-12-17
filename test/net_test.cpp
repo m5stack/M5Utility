@@ -874,4 +874,7 @@ TEST(NetNtp, ServerLists)
             EXPECT_STRNE(servers[i], servers[(i + 1) % NTP_SERVER_COUNT]);
         }
     }
+    EXPECT_STREQ(NTP_SERVERS_CN[0], "ntp.aliyun.com");
+    EXPECT_STREQ(NTP_SERVERS_CN[1], "ntp.tencent.com");
+    EXPECT_STREQ(NTP_SERVERS_CN[2], "time.cloudflare.com") << "the only one of them with IPv6";
 }

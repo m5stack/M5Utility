@@ -24,8 +24,8 @@
 #include <esp_random.h>
 #endif
 #include <lwip/dns.h>
+#include <lwip/netif.h>
 #include <lwip/sockets.h>
-#include <lwip/tcpip.h>
 #include <sys/time.h>
 #endif
 
@@ -114,10 +114,12 @@ bool parse_ntp_reply(int64_t& unix_us, const uint8_t* packet, const size_t len, 
 #if M5UTILITY_NET_HAS_NTP
 namespace {
 
+using m5::utility::net::Family;
 using m5::utility::net::wait_callback_t;
 using m5::utility::net::detail::build_ntp_request;
 using m5::utility::net::detail::NTP_PACKET_SIZE;
 using m5::utility::net::detail::parse_ntp_reply;
+using m5::utility::net::detail::run_in_tcpip;
 
 constexpr uint16_t NTP_PORT{123};
 constexpr uint32_t POLL_INTERVAL_MS{20};
@@ -152,24 +154,22 @@ private:
     const wait_callback_t _on_wait{};
 };
 
-// getaddrinfo() can block for much longer than the timeout, so the DNS client is used directly. Its functions have to
-// be called in the task of the TCP/IP stack. A late answer has the number of an older query and is dropped
-std::atomic<uint32_t> current_query{0};
-std::atomic<uint32_t> resolved_address{0};  // Network byte order
-
+// getaddrinfo() can block for much longer than the timeout, so the DNS client is used directly. A late answer has the
+// number of an older query and is dropped
 enum class Resolve : uint8_t { Waiting, Done, Failed };
 std::atomic<Resolve> resolve_state{Resolve::Waiting};
+ip_addr_t resolved_address{};  // Valid with Resolve::Done
+uint32_t current_query{};      // Used in the task of lwIP only
 
 struct resolve_request_t {
-    const char* name{};
-    uint32_t query{};
-    std::atomic<bool> accepted{false};
+    const char* name;
+    Family family;
 };
 
 void finish_resolve(const ip_addr_t* address)
 {
     if (address) {
-        resolved_address = ip_2_ip4(address)->addr;
+        resolved_address = *address;
     }
     resolve_state = address ? Resolve::Done : Resolve::Failed;
 }
@@ -183,31 +183,31 @@ void on_resolved(const char*, const ip_addr_t* address, void* arg)
 
 void start_resolve(void* arg)
 {
-    auto& request = *static_cast<resolve_request_t*>(arg);
+    const auto& request = *static_cast<const resolve_request_t*>(arg);
+    const bool ipv6     = request.family == Family::IPv6;
     ip_addr_t address{};
-    current_query = request.query;
+    ++current_query;
     resolve_state = Resolve::Waiting;
 
+    // An address of the other family would be looked up as if it were a name
+    if (ipaddr_aton(request.name, &address)) {
+        finish_resolve((IP_IS_V6(&address) != 0) == ipv6 ? &address : nullptr);
+        return;
+    }
     const err_t err = dns_gethostbyname_addrtype(request.name, &address, on_resolved,
-                                                 reinterpret_cast<void*>(static_cast<uintptr_t>(request.query)),
-                                                 LWIP_DNS_ADDRTYPE_IPV4);
+                                                 reinterpret_cast<void*>(static_cast<uintptr_t>(current_query)),
+                                                 ipv6 ? LWIP_DNS_ADDRTYPE_IPV6 : LWIP_DNS_ADDRTYPE_IPV4);
     if (err != ERR_INPROGRESS) {
         finish_resolve(err == ERR_OK ? &address : nullptr);
     }
-    request.accepted = true;  // The request is gone after this
 }
 
-bool resolve(uint32_t& address, const char* name, Wait& wait)
+bool resolve(ip_addr_t& address, const char* name, const Family family, Wait& wait)
 {
     m5::utility::net::detail::keep_dns_order(m5::utility::net::detail::prefers_ipv6());
-    resolve_request_t request{};
-    request.name  = name;
-    request.query = current_query + 1;
-    if (tcpip_callback(start_resolve, &request) != ERR_OK) {
+    resolve_request_t request{name, family};
+    if (!run_in_tcpip(start_resolve, &request)) {
         return false;
-    }
-    while (!request.accepted) {
-        m5::utility::delay(1);
     }
     const auto start_at = m5::utility::millis();
     while (resolve_state == Resolve::Waiting && !wait.expired() &&
@@ -220,6 +220,36 @@ bool resolve(uint32_t& address, const char* name, Wait& wait)
     }
     address = resolved_address;
     return true;
+}
+
+struct families_t {
+    bool ipv4;
+    bool ipv6;
+};
+
+// Of all interfaces, because the application can have connected without net::begin()
+void find_families(void* arg)
+{
+    auto& found = *static_cast<families_t*>(arg);
+    struct netif* netif{};
+    NETIF_FOREACH(netif)
+    {
+        if (!netif_is_up(netif) || !netif_is_link_up(netif)) {
+            continue;
+        }
+#if LWIP_IPV4
+        const ip4_addr_t* ipv4 = netif_ip4_addr(netif);
+        found.ipv4             = found.ipv4 || (!ip4_addr_isany(ipv4) && !ip4_addr_isloopback(ipv4));
+#endif
+#if LWIP_IPV6
+        for (int i = 0; i < LWIP_IPV6_NUM_ADDRESSES; ++i) {
+            m5::utility::net::detail::ipv6_t ipv6{};
+            std::memcpy(ipv6.bytes, netif_ip6_addr(netif, i)->addr, sizeof(ipv6.bytes));
+            found.ipv6 = found.ipv6 || (ip6_addr_isvalid(netif_ip6_addr_state(netif, i)) &&
+                                        ipv6_kind(ipv6) != m5::utility::net::detail::Ipv6Kind::None);
+        }
+#endif
+    }
 }
 
 bool wait_for_reply(int64_t& unix_us, int64_t& received_at, const int sock, const uint64_t cookie,
@@ -252,25 +282,48 @@ bool wait_for_reply(int64_t& unix_us, int64_t& received_at, const int sock, cons
     return false;
 }
 
-// unix_us is the time at received_at (esp_timer_get_time())
-bool ask(int64_t& unix_us, int64_t& received_at, const uint32_t address, Wait& wait)
+// Returns the size, or 0 if this build does not have the family
+socklen_t to_sockaddr(sockaddr_storage& to, const ip_addr_t& address)
 {
-    const int sock = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
+#if LWIP_IPV6
+    if (IP_IS_V6(&address)) {
+        auto& in6       = reinterpret_cast<sockaddr_in6&>(to);
+        in6.sin6_family = AF_INET6;
+        in6.sin6_port   = htons(NTP_PORT);
+        std::memcpy(&in6.sin6_addr, ip_2_ip6(&address)->addr, sizeof(in6.sin6_addr));
+        in6.sin6_scope_id = ip6_addr_zone(ip_2_ip6(&address));
+        return sizeof(in6);
+    }
+#endif
+#if LWIP_IPV4
+    if (IP_IS_V4(&address)) {
+        auto& in           = reinterpret_cast<sockaddr_in&>(to);
+        in.sin_family      = AF_INET;
+        in.sin_port        = htons(NTP_PORT);
+        in.sin_addr.s_addr = ip_2_ip4(&address)->addr;
+        return sizeof(in);
+    }
+#endif
+    return 0;
+}
+
+// unix_us is the time at received_at (esp_timer_get_time())
+bool ask(int64_t& unix_us, int64_t& received_at, const ip_addr_t& address, Wait& wait)
+{
+    sockaddr_storage to{};
+    const socklen_t to_size = to_sockaddr(to, address);
+    const int sock          = to_size ? socket(to.ss_family, SOCK_DGRAM, IPPROTO_UDP) : -1;
     if (sock < 0) {
         M5_LIB_LOGE("No socket is left");
         return false;
     }
-    sockaddr_in to{};
-    to.sin_family      = AF_INET;
-    to.sin_port        = htons(NTP_PORT);
-    to.sin_addr.s_addr = address;
 
     const uint64_t cookie = (static_cast<uint64_t>(esp_random()) << 32) | esp_random();
     uint8_t packet[NTP_PACKET_SIZE]{};
     build_ntp_request(packet, cookie);
 
     // Connected, so that only packets of this server come in
-    bool result           = connect(sock, reinterpret_cast<const sockaddr*>(&to), sizeof(to)) == 0;
+    bool result           = connect(sock, reinterpret_cast<const sockaddr*>(&to), to_size) == 0;
     const int64_t sent_at = esp_timer_get_time();
     result                = result && send(sock, packet, sizeof(packet), 0) == static_cast<int>(sizeof(packet)) &&
              wait_for_reply(unix_us, received_at, sock, cookie, sent_at, wait);
@@ -286,6 +339,36 @@ bool set_clock(const int64_t unix_us, const int64_t received_at)
     tv.tv_usec = static_cast<suseconds_t>(now % 1000000);
     // time_t has 32 bits in Arduino-ESP32 2.x, which ends in 2038
     return static_cast<int64_t>(tv.tv_sec) == now / 1000000 && settimeofday(&tv, nullptr) == 0;
+}
+
+// The preferred family first, then the other one
+bool sync_with(const char* server, Wait& wait)
+{
+    families_t found{};
+    Family families[2]{};
+    if (!run_in_tcpip(find_families, &found)) {
+        return false;
+    }
+    const size_t count = m5::utility::net::detail::family_order(families, m5::utility::net::detail::prefers_ipv6(),
+                                                                found.ipv4, found.ipv6);
+    if (count == 0) {
+        M5_LIB_LOGW("Not connected");
+    }
+    for (size_t i = 0; i < count && !wait.expired(); ++i) {
+        const char* const family = families[i] == Family::IPv6 ? "IPv6" : "IPv4";
+        ip_addr_t address{};
+        int64_t unix_us{}, received_at{};
+        if (!resolve(address, server, families[i], wait)) {
+            M5_LIB_LOGW("No %s address of %s", family, server);
+        } else if (!ask(unix_us, received_at, address, wait)) {
+            M5_LIB_LOGW("No valid reply of %s over %s", server, family);
+        } else if (!set_clock(unix_us, received_at)) {
+            M5_LIB_LOGW("Cannot set the clock to the time of %s", server);
+        } else {
+            return true;
+        }
+    }
+    return false;
 }
 
 }  // namespace
@@ -326,15 +409,7 @@ bool syncTime(const char* const* servers, const size_t count, const uint32_t tim
             if (!servers[i] || !servers[i][0]) {
                 continue;
             }
-            uint32_t address{};
-            int64_t unix_us{}, received_at{};
-            if (!resolve(address, servers[i], wait)) {
-                M5_LIB_LOGW("Cannot resolve %s", servers[i]);
-            } else if (!ask(unix_us, received_at, address, wait)) {
-                M5_LIB_LOGW("No valid reply of %s", servers[i]);
-            } else if (!set_clock(unix_us, received_at)) {
-                M5_LIB_LOGW("Cannot set the clock to the time of %s", servers[i]);
-            } else {
+            if (sync_with(servers[i], wait)) {
                 return true;
             }
         }

@@ -141,7 +141,9 @@ struct progress_t {
     uint32_t since_ipv4_ms;  // Valid if there is an IPv4 address
     uint32_t since_ipv6_ms;  // Valid if there is an IPv6 address
 };
-constexpr uint32_t FAMILY_WAIT_MS{5000};  // How long one family waits for the other. DHCP can take 3.5 seconds
+// How long one family waits for the other. Measured on Wi-Fi: up to 4.6 seconds apart, and lwIP asks the router again
+// only every 4 seconds if a packet gets lost
+constexpr uint32_t FAMILY_WAIT_MS{10000};
 // Is that enough to call it connected? can_ipv4 and can_ipv6 are false if such an address never comes in this build
 bool is_complete(const progress_t& p, const bool prefer_ipv6, const bool can_ipv4, const bool can_ipv6);
 // Which family to try first. Returns how many of them there are
@@ -202,6 +204,10 @@ struct dns_server_t {
 bool arrange_dns(dns_server_t* table, const size_t count, const dns_server_t* learned, const size_t learned_count,
                  const bool prefer_ipv6);
 
+#if M5UTILITY_NET_HAS_WIFI || M5UTILITY_NET_HAS_ETHERNET || M5UTILITY_NET_HAS_NTP
+// Waits until function is done. The functions of lwIP have to be called in its own task. False if it was not called
+bool run_in_tcpip(void (*function)(void*), void* arg);
+#endif
 bool has_dns();                               // Is any server set?
 void remember_ipv4_dns();                     // When the IPv4 address has arrived
 void keep_dns_order(const bool prefer_ipv6);  // Before names are resolved

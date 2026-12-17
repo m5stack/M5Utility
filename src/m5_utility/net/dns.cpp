@@ -11,13 +11,15 @@
 
 #include <cstring>
 
-#if M5UTILITY_NET_HAS_WIFI || M5UTILITY_NET_HAS_ETHERNET
+#if M5UTILITY_NET_HAS_WIFI || M5UTILITY_NET_HAS_ETHERNET || M5UTILITY_NET_HAS_NTP
 #include <atomic>
 
+#include <lwip/tcpip.h>
+#endif
+#if M5UTILITY_NET_HAS_WIFI || M5UTILITY_NET_HAS_ETHERNET
 #include <esp_netif_net_stack.h>
 #include <lwip/dhcp6.h>
 #include <lwip/dns.h>
-#include <lwip/tcpip.h>
 #endif
 
 namespace {
@@ -41,6 +43,21 @@ bool contains(const dns_server_t* servers, const size_t count, const dns_server_
     }
     return false;
 }
+
+#if M5UTILITY_NET_HAS_WIFI || M5UTILITY_NET_HAS_ETHERNET || M5UTILITY_NET_HAS_NTP
+struct call_t {
+    void (*const function)(void*);
+    void* const arg;
+    std::atomic<bool> done;
+};
+
+void run_call(void* arg)
+{
+    auto& call = *static_cast<call_t*>(arg);
+    call.function(call.arg);
+    call.done = true;  // The call is gone after this
+}
+#endif
 
 }  // namespace
 
@@ -92,6 +109,21 @@ bool arrange_dns(dns_server_t* table, const size_t count, const dns_server_t* le
     return changed;
 }
 
+#if M5UTILITY_NET_HAS_WIFI || M5UTILITY_NET_HAS_ETHERNET || M5UTILITY_NET_HAS_NTP
+bool run_in_tcpip(void (*function)(void*), void* arg)
+{
+    call_t call{function, arg, {false}};
+    if (tcpip_callback(run_call, &call) != ERR_OK) {
+        M5_LIB_LOGE("tcpip_callback failed");
+        return false;
+    }
+    while (!call.done) {
+        m5::utility::delay(1);
+    }
+    return true;
+}
+#endif
+
 }  // namespace detail
 }  // namespace net
 }  // namespace utility
@@ -100,31 +132,7 @@ bool arrange_dns(dns_server_t* table, const size_t count, const dns_server_t* le
 #if M5UTILITY_NET_HAS_WIFI || M5UTILITY_NET_HAS_ETHERNET
 namespace {
 
-// The functions of lwIP have to be called in its own task
-struct call_t {
-    void (*const function)(void*);
-    void* const arg;
-    std::atomic<bool> done;
-};
-
-void run_call(void* arg)
-{
-    auto& call = *static_cast<call_t*>(arg);
-    call.function(call.arg);
-    call.done = true;  // The call is gone after this
-}
-
-void run_in_tcpip(void (*const function)(void*), void* const arg)
-{
-    call_t call{function, arg, {false}};
-    if (tcpip_callback(run_call, &call) != ERR_OK) {
-        M5_LIB_LOGE("tcpip_callback failed");
-        return;
-    }
-    while (!call.done) {
-        m5::utility::delay(1);
-    }
-}
+using m5::utility::net::detail::run_in_tcpip;
 
 #if M5UTILITY_NET_HAS_IPV4 && M5UTILITY_NET_HAS_IPV6
 
