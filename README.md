@@ -1,5 +1,7 @@
 # M5Utility
 
+[日本語](#概要)
+
 ## Overview
 This library is a collection of common functionality for other M5Libraries and products.
 
@@ -12,17 +14,18 @@ Requires a C++11 (or later) toolchain that ships the C++ standard library (libst
 
 AVR cores (Arduino Uno / Mega etc.) are **not** supported because avr-gcc does not provide the C++ standard library.
 
-### Network helpers for examples
-`m5_utility/net/net.hpp` (wired Ethernet, Wi-Fi station, access point) and `m5_utility/net/ntp.hpp` (time from NTP) are helpers for the examples of M5Unit-*. They are opt-in: `M5Utility.h` does not include them, and they add no dependency. Only IPv4 so far.
+### Network helpers
+`m5_utility/net/net.hpp` (wired Ethernet, Wi-Fi station, access point) and `m5_utility/net/ntp.hpp` (time from NTP) are helpers used by the examples of M5Unit-*. You can use them in your own sketches and applications as well. They are opt-in: `M5Utility.h` does not include them, and they add no dependency.
 
-| | Wi-Fi | Wired Ethernet | Needs |
-|---|---|---|---|
-| Boards with Wi-Fi on the chip | Yes | No | - |
-| Tab5 | Yes | No | Arduino-ESP32 3.3.1 or later, or esp_wifi_remote and esp_hosted on ESP-IDF |
-| CoreP4X | With an add-on board (not tested) | Yes | ESP-IDF 5.4 or later, Arduino-ESP32 3.2 or later |
-| Boards with ESP32-H2 | No | No | - |
+| | Wi-Fi | Wired Ethernet | IPv6 | Needs |
+|---|---|---|---|---|
+| Boards with Wi-Fi on the chip | Yes (ESP32-C5: 2.4 and 5 GHz) | No | Yes | - |
+| Tab5 | Yes | No | Yes | Arduino-ESP32 3.3.1 or later, or esp_wifi_remote and esp_hosted on ESP-IDF |
+| CoreP4X | With the add-on board | Yes | Yes | ESP-IDF 5.4 or later, Arduino-ESP32 3.2 or later |
+| Boards with ESP32-H2 | No | No | - | - |
+| PC (Windows, macOS, Linux) | No | No | - | It builds, but `begin()` and `syncTime()` always return false |
 
-See the header files for the details.
+See [docs/network.md](docs/network.md) for how to use them, and the header files for each function.
 
 ## UnitTest (For internal maintainers)
 UnitTest is included, which can run on PlatformIO.
@@ -59,17 +62,18 @@ C++11 以降かつ C++ 標準ライブラリ (libstdc++ / libc++) を持つツ�
 
 AVR コア (Arduino Uno / Mega など) は avr-gcc が C++ 標準ライブラリを提供しないため **非対応** です。
 
-### example 用のネットワーク補助
-`m5_utility/net/net.hpp` (有線 LAN、Wi-Fi の STA / AP) と `m5_utility/net/ntp.hpp` (NTP による時刻合わせ) は、M5Unit-* の example のための補助です。`M5Utility.h` からは include されず、使わなければ依存も増えません。現在は IPv4 のみです。
+### ネットワーク補助
+`m5_utility/net/net.hpp` (有線 LAN、Wi-Fi の STA / AP) と `m5_utility/net/ntp.hpp` (NTP による時刻合わせ) は、M5Unit-* の examples で使っている補助です。ご自分のスケッチやアプリケーションでも使えます。`M5Utility.h` からは include されず、使わなければ依存も増えません。
 
-| | Wi-Fi | 有線 LAN | 必要なもの |
-|---|---|---|---|
-| Wi-Fi 内蔵チップのボード | 対応 | 非対応 | - |
-| Tab5 | 対応 | 非対応 | Arduino-ESP32 3.3.1 以上、または ESP-IDF で esp_wifi_remote と esp_hosted |
-| CoreP4X | 増設ボードが必要 (未確認) | 対応 | ESP-IDF 5.4 以上、Arduino-ESP32 3.2 以上 |
-| ESP32-H2 のボード | 非対応 | 非対応 | - |
+| | Wi-Fi | 有線 LAN | IPv6 | 必要なもの |
+|---|---|---|---|---|
+| Wi-Fi 内蔵チップのボード | 対応 (ESP32-C5 は 2.4 GHz と 5 GHz) | 非対応 | 対応 | - |
+| Tab5 | 対応 | 非対応 | 対応 | Arduino-ESP32 3.3.1 以上、または ESP-IDF で esp_wifi_remote と esp_hosted |
+| CoreP4X | 増設ボードで対応 | 対応 | 対応 | ESP-IDF 5.4 以上、Arduino-ESP32 3.2 以上 |
+| ESP32-H2 のボード | 非対応 | 非対応 | - | - |
+| PC (Windows / macOS / Linux) | 非対応 | 非対応 | - | ビルドは通りますが、`begin()` と `syncTime()` は常に false を返します |
 
-詳しくはヘッダファイルを参照してください。
+使い方は [docs/network.md](docs/network.md#ネットワーク補助)、関数ごとの仕様はヘッダファイルを参照してください。
 
 ## ユニットテスト(メンテナンス用)
 googleTest によるユニットテストを内包しています。 PlatformIO で実行できます。

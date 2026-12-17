@@ -5,11 +5,12 @@
  */
 /*!
   @file net.hpp
-  @brief Opt-in network connection helpers for the examples of M5Unit-* (wired Ethernet / Wi-Fi station / access point)
+  @brief Opt-in network connection helpers (wired Ethernet / Wi-Fi station / access point)
 
   @details
-  These helpers keep the example code short, and the same on Arduino and ESP-IDF. Treat them as a reference
-  implementation: a real application should use esp_wifi / esp_eth directly, in the way that fits it.
+  Used by the examples of M5Unit-*, and free to use in your own sketches and applications. The code is the same on
+  Arduino and ESP-IDF. If you need finer control (power saving, roaming, enterprise authentication etc.), use
+  esp_wifi / esp_eth directly.
 
   @code
   #include <M5Unified.h>
@@ -18,32 +19,25 @@
   namespace net = m5::utility::net;
 
   net::config_t cfg{};
-  cfg.useStation("ssid", "password");         // If it cannot connect ...
-  cfg.useAccessPoint("M5-demo", "12345678");  // ... open an access point
+  cfg.useStation("ssid", "password");
   if (net::begin(cfg)) {
       char ip[net::IP_LENGTH]{};
       net::ip(ip, sizeof(ip));
   }
   @endcode
+  For an access point call useAccessPoint() instead. With both, it opens the access point if it cannot connect.
 
   @note M5Utility.h does not include this header.
   @note On ESP32-P4 (Tab5, CoreP4X), include <M5Unified.h> BEFORE this header to use begin(const config_t&), which
   looks up the board (M5GFX 0.2.28 or later). The others do not need M5Unified.
   @note Do not use <WiFi.h> or <ETH.h> to connect as well. Servers and clients on top of the connection (WebServer,
   esp_http_server, sockets etc.) are fine.
-  @note Only IPv4 so far.
   @note The reason of a failure is in the log. Build with M5_LOG_LEVEL=2 or more to see it (without M5_LOG_LEVEL,
   CORE_DEBUG_LEVEL counts: "Core Debug Level" of Arduino IDE). NDEBUG turns the log off.
 
-  @par What the boards need
-  - Chips with Wi-Fi: nothing
-  - Tab5: Arduino-ESP32 3.3.1 or later. On ESP-IDF, the project needs esp_wifi_remote and esp_hosted in its
-    idf_component.yml, and in its sdkconfig CONFIG_SLAVE_IDF_TARGET_ESP32C6, CONFIG_ESP32P4_TAB5_C6_BOARD and
-    CONFIG_ESP_HOSTED_SDIO_RESET_ACTIVE_HIGH (and on ESP-IDF 6.1 CONFIG_ESP_HOSTED_DFLT_TASK_FROM_SPIRAM and
-    CONFIG_ESP_HOSTED_MEMPOOL_PREFER_SPIRAM). ESP-IDF 5.5 needs a Component Manager of 2.5 or later for that
-  - CoreP4X: wired Ethernet needs ESP-IDF 5.4 or later (Arduino-ESP32 3.2 or later). Wi-Fi with the add-on board has not
-    been tested. See boardConfigCoreP4X()
-  - ESP32-H2: no Wi-Fi. begin() returns false
+  @par More
+  docs/network.md of the repository describes what each board needs (Tab5 and IPv6 need settings on ESP-IDF), how IPv4
+  and IPv6 are chosen, and what to check if it does not work.
 */
 #ifndef M5_UTILITY_NET_NET_HPP
 #define M5_UTILITY_NET_NET_HPP
@@ -59,7 +53,7 @@ namespace m5 {
 namespace utility {
 /*!
   @namespace net
-  @brief Network connection helpers for examples
+  @brief Network connection helpers
  */
 namespace net {
 
@@ -82,9 +76,9 @@ constexpr size_t IP_LENGTH{46};  //!< Enough for any address as a string, includ
 
 #if defined(CONFIG_SOC_WIFI_SUPPORT_5G)
 // ESP32-C5: a scan of both bands takes about 12 seconds, and the first one can miss the access point
-constexpr uint32_t DEFAULT_STATION_TIMEOUT_MS{40000};
+constexpr uint32_t DEFAULT_STATION_TIMEOUT_MS{40000};  //!< Initial value of config_t::station_timeout_ms
 #else
-constexpr uint32_t DEFAULT_STATION_TIMEOUT_MS{20000};
+constexpr uint32_t DEFAULT_STATION_TIMEOUT_MS{20000};  //!< Initial value of config_t::station_timeout_ms
 #endif
 
 /*!
@@ -97,7 +91,11 @@ struct config_t {
     uint32_t ethernet_ip_timeout_ms{10000};   //!< How long to wait for an address after the link is up
     //! How long to wait for the station to connect and get an address (40 seconds on chips with 5 GHz)
     uint32_t station_timeout_ms{DEFAULT_STATION_TIMEOUT_MS};
-    bool prefer_ipv6{};  //!< Use IPv6 if the network has both. Waits for an IPv6 address for up to 10 seconds then
+    /*!
+      Use IPv6 if the network has both, or IPv4 if no IPv6 address arrives within 10 seconds. A network with IPv4 only
+      takes that much longer. An IPv6 address does not mean that the Internet can be reached with it
+     */
+    bool prefer_ipv6{};
 
     ///@name Set by useStation() and useAccessPoint()
     ///@note The strings have room for one more character than is valid, so that a too long one can be detected
@@ -184,12 +182,12 @@ uint8_t clients();
   @note Only wired Ethernet, because Wi-Fi needs an add-on board. With that, set has_wifi to true:
   @code
   auto board     = net::boardConfig();  // Or boardConfigCoreP4X()
-  board.has_wifi = true;
+  board.has_wifi = true;                // Only if the add-on board (ESP32-C6) is there
   net::begin(cfg, board);
   @endcode
-  On ESP-IDF, the SDIO pins of the add-on board have to be set in sdkconfig as well
-  @warning Wi-Fi with the add-on board has not been tested. Without the board, each attempt takes 3.5 seconds and about
-  9 KB of memory that is not given back (sdmmc_card_init() of ESP-IDF, fixed in its master branch)
+  On ESP-IDF, the SDIO pins of the add-on board have to be set in sdkconfig as well (docs/network.md)
+  @warning Do not set has_wifi without the add-on board: each attempt takes 3.5 seconds and about 9 KB of memory that is
+  not given back (sdmmc_card_init() of ESP-IDF, fixed in its master branch)
  */
 board_config_t boardConfigCoreP4X();
 

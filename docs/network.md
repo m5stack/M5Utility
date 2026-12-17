@@ -1,0 +1,541 @@
+# Network helpers
+
+[日本語](#ネットワーク補助)
+
+Helpers for connecting to the network and setting the clock, used by the examples of M5Unit-*. You can use them in your
+own sketches and applications as well. The code is the same on Arduino and ESP-IDF.
+
+| Header | |
+|---|---|
+| `m5_utility/net/net.hpp` | Connects with wired Ethernet or Wi-Fi, or opens a Wi-Fi access point |
+| `m5_utility/net/ntp.hpp` | Sets the clock from NTP servers |
+
+If you need finer control (power saving, roaming, enterprise authentication etc.), use esp_wifi / esp_eth directly. What
+each function does is described in the headers.
+
+## How to use
+
+```cpp
+#include <M5Unified.h>
+#include <M5Utility.h>
+#include <m5_utility/net/net.hpp>
+#include <m5_utility/net/ntp.hpp>
+namespace net = m5::utility::net;
+```
+
+- `M5Utility.h` does not include these headers.
+- On ESP32-P4 (Tab5, CoreP4X), include `<M5Unified.h>` **before** `net.hpp`. `begin(cfg)` looks up the board with it
+  (M5GFX 0.2.28 or later). See also [Without M5Unified](#without-m5unified).
+- Do not connect with `<WiFi.h>` or `<ETH.h>` as well. Servers and clients on top of the connection (WebServer,
+  esp_http_server, sockets etc.) are fine.
+
+### Connect to Wi-Fi
+
+```cpp
+net::config_t cfg{};
+cfg.useStation("ssid", "password");
+if (net::begin(cfg)) {
+    char ip[net::IP_LENGTH]{};
+    net::ip(ip, sizeof(ip));  // "192.168.1.10" or "2001:db8::1234"
+    M5_LOGI("%s", ip);
+    net::syncTime(net::NTP_SERVERS_JP, net::NTP_SERVER_COUNT);
+}
+```
+
+A board with wired Ethernet (CoreP4X) tries that first. There `net::begin(net::config_t{})` is enough to use the cable.
+
+### Open an access point
+
+```cpp
+net::config_t cfg{};
+cfg.ethernet = false;  // No wired Ethernet (CoreP4X needs this line, the other boards do not)
+cfg.useAccessPoint("M5-demo", "12345678");
+if (net::begin(cfg)) {
+    // Connect a phone to "M5-demo" and open http://192.168.4.1/ (with a web server of your own)
+}
+```
+
+CoreP4X tries wired Ethernet first. Without `cfg.ethernet = false` it uses the cable if one is connected, and does not open
+the access point. Its Wi-Fi needs an add-on board and one more setting. See [CoreP4X](#corep4x).
+
+### Open an access point if it cannot connect
+
+```cpp
+net::config_t cfg{};
+cfg.useStation("ssid", "password");
+cfg.useAccessPoint("M5-demo", "12345678");
+net::begin(cfg);
+if (net::mode() == net::Mode::AccessPoint) {
+    // Could not connect
+}
+```
+
+### Without M5Unified
+
+The boards other than ESP32-P4 need no change: leave `<M5Unified.h>` out. On ESP32-P4, `begin(cfg)` does not exist then.
+Pass the settings of the board:
+
+```cpp
+// CoreP4X
+net::begin(cfg, net::boardConfigCoreP4X());
+
+// Tab5 on ESP-IDF
+net::begin(cfg, net::board_config_t{});
+```
+
+On CoreP4X the power of the PHY has to be on first. See [CoreP4X](#corep4x).
+
+## What `begin()` tries
+
+```
+Wired Ethernet ──no link, or no address──> Wi-Fi station ──not connected in time──> Wi-Fi access point ──> false
+(boards that have it)                      (useStation())                           (useAccessPoint())
+```
+
+The first one that works is used. Set `cfg.ethernet = false` to leave wired Ethernet out.
+
+| Setting | Default | |
+|---|---|---|
+| `ethernet_link_timeout_ms` | 3 s | Is a cable connected? |
+| `ethernet_ip_timeout_ms` | 10 s | For an address after the link is up |
+| `station_timeout_ms` | 20 s (ESP32-C5: 40 s) | To connect and get an address |
+
+## Boards
+
+What each board supports is in the [README](../README.md#network-helpers).
+
+### Tab5 on ESP-IDF
+
+ESP32-P4 has no Wi-Fi of its own. It runs on an ESP32-C6 next to it (ESP-Hosted). The project needs two components in `idf_component.yml`:
+
+```yaml
+dependencies:
+  espressif/esp_wifi_remote:
+    version: ">=0.8"
+    rules:
+      - if: "target == esp32p4"
+  espressif/esp_hosted:
+    version: ">=2.12.13,<3.0"
+    rules:
+      - if: "target == esp32p4"
+```
+
+and this in `sdkconfig.defaults.esp32p4`:
+
+```ini
+CONFIG_SLAVE_IDF_TARGET_ESP32C6=y
+CONFIG_ESP32P4_TAB5_C6_BOARD=y
+CONFIG_ESP_HOSTED_SDIO_RESET_ACTIVE_HIGH=y
+# ESP-IDF 6.1: or the memory is not enough to start
+CONFIG_SPIRAM=y
+CONFIG_ESP_HOSTED_DFLT_TASK_FROM_SPIRAM=y
+CONFIG_ESP_HOSTED_MEMPOOL_PREFER_SPIRAM=y
+```
+
+ESP-IDF 5.5 needs a Component Manager of 2.5 or later for that.
+
+### CoreP4X
+
+- The PHY of wired Ethernet is on the shared 3.3 V rail, which is off after power on. `M5.begin()` turns it on. Without
+  M5Unified the application has to do that itself, or `begin()` fails. See `boardConfigCoreP4X()` in `net.hpp`.
+- Wi-Fi needs the add-on board with an ESP32-C6. It is not tried unless the sketch says that the board is there:
+
+  ```cpp
+  auto board     = net::boardConfig();  // Or boardConfigCoreP4X() without M5Unified
+  board.has_wifi = true;                // Only if the add-on board (ESP32-C6) is there
+  net::begin(cfg, board);
+  ```
+
+  Do not set `has_wifi` without the add-on board. Each attempt takes 3.5 seconds then, and about 9 KB of memory that is
+  not given back.
+- On ESP-IDF, Wi-Fi also needs the two components of [Tab5](#tab5-on-esp-idf), and this in `sdkconfig.defaults.esp32p4`:
+
+  ```ini
+  CONFIG_SLAVE_IDF_TARGET_ESP32C6=y
+  CONFIG_ESP_HOSTED_SDIO_RESET_ACTIVE_HIGH=y
+  CONFIG_ESP_HOSTED_SDIO_SLOT_1=y
+  CONFIG_ESP_HOSTED_PRIV_SDIO_PIN_CLK_SLOT_1=43
+  CONFIG_ESP_HOSTED_PRIV_SDIO_PIN_CMD_SLOT_1=44
+  CONFIG_ESP_HOSTED_PRIV_SDIO_PIN_D0_SLOT_1=45
+  CONFIG_ESP_HOSTED_PRIV_SDIO_PIN_D1_4BIT_BUS_SLOT_1=46
+  CONFIG_ESP_HOSTED_PRIV_SDIO_PIN_D2_4BIT_BUS_SLOT_1=47
+  CONFIG_ESP_HOSTED_PRIV_SDIO_PIN_D3_4BIT_BUS_SLOT_1=48
+  CONFIG_ESP_HOSTED_SDIO_GPIO_RESET_SLAVE=42
+  # ESP-IDF 6.1: or the memory is not enough to start
+  CONFIG_SPIRAM=y
+  CONFIG_ESP_HOSTED_DFLT_TASK_FROM_SPIRAM=y
+  CONFIG_ESP_HOSTED_MEMPOOL_PREFER_SPIRAM=y
+  ```
+
+### ESP32-C5 (2.4 GHz and 5 GHz)
+
+- It looks for the access point in both bands. One scan takes about 12 seconds, so that connecting can take 15 seconds
+  even if the access point is near.
+- It takes the first one that it finds. If both bands have the same SSID, that is mostly the one of 2.4 GHz.
+- An access point of its own is on 2.4 GHz only.
+
+### Hidden SSIDs
+
+A hidden SSID may not be found on the channels where the chip only listens. These are 12 to 14, and the channels of the
+5 GHz band that are shared with radar (52 to 144 in most countries).
+
+## IPv4 and IPv6
+
+A station and wired Ethernet use IPv4 and IPv6, whichever the network has. An access point is IPv4 only.
+
+| SDK | Network with both | Network with IPv6 only |
+|---|---|---|
+| Arduino-ESP32 3.x | Yes | Yes |
+| Arduino-ESP32 2.x | Yes | It connects, but names cannot be resolved: the SDK does not get the DNS servers over IPv6 |
+| ESP-IDF | With the settings below. IPv4 only without them | With the settings below |
+
+```ini
+CONFIG_LWIP_IPV6_AUTOCONFIG=y
+CONFIG_LWIP_IPV6_RDNSS_MAX_DNS_SERVERS=2
+CONFIG_LWIP_IPV6_DHCP6=y
+```
+
+On ESP-IDF 5.1 or later, IPv4 can be left out (`CONFIG_LWIP_IPV4=n`). ESP-Hosted does not build without it, so that Wi-Fi
+on ESP32-P4 always needs IPv4.
+
+### Which one is used
+
+| The network has | Default | `cfg.prefer_ipv6 = true` |
+|---|---|---|
+| IPv4 only | IPv4, at once | IPv4, after waiting 10 seconds for IPv6 |
+| Both | IPv4, at once | IPv6, as soon as it is there as well |
+| IPv6 only | IPv6, after waiting 10 seconds for IPv4 | IPv6, as soon as there is a DNS server |
+| IPv6 only, unique local addresses (`fd00::/8`) | IPv6, after the whole timeout | IPv6, as soon as there is a DNS server |
+
+The timeouts of `begin()` limit all of that. When one of them ends, an address of either family will do.
+
+- `ip()` gives the address of the preferred family, or else the other. `ip(buf, len, net::Family::IPv6)` asks for one of
+  them. An address can arrive after `begin()`, and `ip()` can change then.
+- `syncTime()` asks each server over the preferred family first, and then over the other.
+- An IPv6 address does not mean that the Internet can be reached with it. That is why IPv4 is the default.
+
+### Your own connections
+
+The preference is for `begin()`, `ip()` and `syncTime()` only.
+
+- `getaddrinfo()` with `AF_UNSPEC` asks for an IPv4 address first.
+- The DNS servers of both families share one table in the SDK. Each router advertisement, every few minutes, writes its
+  IPv6 servers in front. `syncTime()` puts them in order again, but your own connections can be slow or fail in a network
+  where the IPv6 servers do not answer.
+- The SDK does not tell when an IPv6 address expires, so `isConnected()` does not notice it.
+
+## Time from NTP
+
+```cpp
+net::syncTime(net::NTP_SERVERS_JP, net::NTP_SERVER_COUNT);
+
+const char* const servers[] = {"ntp.example.org", "192.168.1.10"};  // Names, IPv4 or IPv6 addresses
+net::syncTime(servers, 2);
+```
+
+There are lists for Japan (`NTP_SERVERS_JP`), the United States (`NTP_SERVERS_US`), Europe (`NTP_SERVERS_EU`) and China
+(`NTP_SERVERS_CN`). The servers are in `ntp.hpp`.
+
+These are public services, so synchronize only now and then. 
+The clock is UTC. For `localtime()`, set the time zone of your place:
+
+```cpp
+setenv("TZ", "JST-9", 1);  // Japan
+tzset();
+```
+
+| Place | `TZ` |
+|---|---|
+| Japan | `JST-9` |
+| China | `CST-8` |
+| Central Europe (Germany, France, Italy etc.) | `CET-1CEST,M3.5.0,M10.5.0/3` |
+| United Kingdom | `GMT0BST,M3.5.0/1,M10.5.0` |
+| United States, Eastern | `EST5EDT,M3.2.0,M11.1.0` |
+| United States, Pacific | `PST8PDT,M3.2.0,M11.1.0` |
+
+The sign is the other way round: 9 hours **ahead** of UTC is `-9`. The part after the comma is when daylight saving time
+starts and ends.
+
+## If it does not work
+
+The reason is in the log. Build with `M5_LOG_LEVEL=2` or more to see it. On Arduino IDE, set "Core Debug Level" instead.
+`NDEBUG` turns the log off.
+
+| Log | What to check |
+|---|---|
+| `Station: no connection within ... ms` | SSID and password. 5 GHz works on ESP32-C5 only. See also [hidden SSIDs](#hidden-ssids) |
+| `The application uses Wi-Fi already` | `<WiFi.h>` is used as well |
+| `Ethernet: no link within ... ms` | The cable |
+| `Ethernet: is the PHY powered?` | `M5.begin()` has to come first. See [CoreP4X](#corep4x) |
+| `No DNS server: names cannot be resolved` | The network has only IPv6. See the settings in [IPv4 and IPv6](#ipv4-and-ipv6) |
+| `prefer_ipv6 is ignored` | The same settings |
+| `No valid reply of ...` | The server does not answer, or a firewall blocks UDP port 123 |
+
+---
+
+# ネットワーク補助
+
+M5Unit-* の examples で使っている、ネットワーク接続と時刻合わせの補助です。ご自分のスケッチやアプリケーションでも使えます。
+Arduino と ESP-IDF で同じコードが使えます。
+
+| ヘッダー | |
+|---|---|
+| `m5_utility/net/net.hpp` | 有線 LAN か Wi-Fi でつなぐ、または Wi-Fi のアクセスポイントになる |
+| `m5_utility/net/ntp.hpp` | NTP サーバーで時計を合わせる |
+
+細かい制御 (省電力、ローミング、企業向けの認証など) が必要な場合は、esp_wifi / esp_eth を直接使ってください。
+関数ごとの仕様はヘッダーにあります。
+
+## 使い方
+
+```cpp
+#include <M5Unified.h>
+#include <M5Utility.h>
+#include <m5_utility/net/net.hpp>
+#include <m5_utility/net/ntp.hpp>
+namespace net = m5::utility::net;
+```
+
+- `M5Utility.h` からは include されません。
+- ESP32-P4 (Tab5、CoreP4X) では、`net.hpp` **より前に** `<M5Unified.h>` を include してください。`begin(cfg)` がボードの判別に
+  使います (M5GFX 0.2.28 以上)。[M5Unified を使わない場合](#m5unified-を使わない場合) も参照してください。
+- `<WiFi.h>` や `<ETH.h>` での接続と併用しないでください。接続の上で動くサーバーやクライアント (WebServer、esp_http_server、
+  ソケットなど) は使えます。
+
+### Wi-Fi につなぐ
+
+```cpp
+net::config_t cfg{};
+cfg.useStation("ssid", "password");
+if (net::begin(cfg)) {
+    char ip[net::IP_LENGTH]{};
+    net::ip(ip, sizeof(ip));  // "192.168.1.10" または "2001:db8::1234"
+    M5_LOGI("%s", ip);
+    net::syncTime(net::NTP_SERVERS_JP, net::NTP_SERVER_COUNT);
+}
+```
+
+有線 LAN のあるボード (CoreP4X) では、有線を先に試します。有線だけを使うなら `net::begin(net::config_t{})` で足ります。
+
+### アクセスポイントになる
+
+```cpp
+net::config_t cfg{};
+cfg.ethernet = false;  // 有線 LAN を使わない (CoreP4X では必須。ほかのボードでは無くてもよい)
+cfg.useAccessPoint("M5-demo", "12345678");
+if (net::begin(cfg)) {
+    // スマートフォンなどを "M5-demo" につなぎ、http://192.168.4.1/ を開く (Web サーバーは別に用意する)
+}
+```
+
+CoreP4X は有線 LAN を先に試します。`cfg.ethernet = false` が無いと、ケーブルがつながっているときは有線で接続し、
+アクセスポイントになりません。また、CoreP4X の Wi-Fi には増設ボードと設定が必要です。[CoreP4X](#corep4x-1) を参照してください。
+
+### つながらなければアクセスポイントになる
+
+```cpp
+net::config_t cfg{};
+cfg.useStation("ssid", "password");
+cfg.useAccessPoint("M5-demo", "12345678");
+net::begin(cfg);
+if (net::mode() == net::Mode::AccessPoint) {
+    // つながらなかった
+}
+```
+
+### M5Unified を使わない場合
+
+ESP32-P4 以外のボードでは、`<M5Unified.h>` を外すだけで、ほかは同じです。ESP32-P4 では `begin(cfg)` が使えなくなるので、
+ボードの設定を渡します。
+
+```cpp
+// CoreP4X
+net::begin(cfg, net::boardConfigCoreP4X());
+
+// ESP-IDF の Tab5
+net::begin(cfg, net::board_config_t{});
+```
+
+CoreP4X では、先に PHY の電源を入れておく必要があります。[CoreP4X](#corep4x-1) を参照してください。
+
+## `begin()` が試す順番
+
+```
+有線 LAN ──リンクかアドレスが無い──> Wi-Fi の STA ──時間内につながらない──> Wi-Fi の AP ──> false
+(対応ボードのみ)                     (useStation())                        (useAccessPoint())
+```
+
+最初につながったものを使います。有線 LAN を試さない場合は `cfg.ethernet = false` にします。
+
+| 設定 | 既定 | |
+|---|---|---|
+| `ethernet_link_timeout_ms` | 3 秒 | ケーブルがつながっているか |
+| `ethernet_ip_timeout_ms` | 10 秒 | リンクした後、アドレスが届くまで |
+| `station_timeout_ms` | 20 秒 (ESP32-C5 は 40 秒) | 接続してアドレスが届くまで |
+
+## ボード
+
+ボードごとの対応は [README](../README.md#ネットワーク補助) の表を参照してください。
+
+### ESP-IDF で Tab5 を使う場合
+
+ESP32-P4 自体には Wi-Fi が無く、隣にある ESP32-C6 で動きます (ESP-Hosted)。`idf_component.yml` に 2 つのコンポーネントが必要です。
+
+```yaml
+dependencies:
+  espressif/esp_wifi_remote:
+    version: ">=0.8"
+    rules:
+      - if: "target == esp32p4"
+  espressif/esp_hosted:
+    version: ">=2.12.13,<3.0"
+    rules:
+      - if: "target == esp32p4"
+```
+
+`sdkconfig.defaults.esp32p4` には次を書きます。
+
+```ini
+CONFIG_SLAVE_IDF_TARGET_ESP32C6=y
+CONFIG_ESP32P4_TAB5_C6_BOARD=y
+CONFIG_ESP_HOSTED_SDIO_RESET_ACTIVE_HIGH=y
+# ESP-IDF 6.1: 無いとメモリが足りずに起動しない
+CONFIG_SPIRAM=y
+CONFIG_ESP_HOSTED_DFLT_TASK_FROM_SPIRAM=y
+CONFIG_ESP_HOSTED_MEMPOOL_PREFER_SPIRAM=y
+```
+
+ESP-IDF 5.5 では、Component Manager 2.5 以上が必要です。
+
+### CoreP4X
+
+- 有線 LAN の PHY は、電源を入れた直後はオフの共用 3.3 V 電源につながっています。`M5.begin()` がオンにします。M5Unified を
+  使わない場合は、アプリケーション側でオンにしないと `begin()` が失敗します。`net.hpp` の `boardConfigCoreP4X()` を参照してください。
+- Wi-Fi には、ESP32-C6 を載せた増設ボードが必要です。増設ボードがあることをスケッチで指定しない限り、Wi-Fi は試しません。
+
+  ```cpp
+  auto board     = net::boardConfig();  // M5Unified を使わない場合は boardConfigCoreP4X()
+  board.has_wifi = true;                // 増設ボード (ESP32-C6) が付いている場合だけ true にする
+  net::begin(cfg, board);
+  ```
+
+  増設ボードが無いときは `has_wifi` を設定しないでください。試すたびに 3.5 秒かかり、約 9 KB のメモリが戻りません。
+- ESP-IDF の Wi-Fi には、[Tab5](#esp-idf-で-tab5-を使う場合) と同じ 2 つのコンポーネントと、`sdkconfig.defaults.esp32p4` の次の設定も必要です。
+
+  ```ini
+  CONFIG_SLAVE_IDF_TARGET_ESP32C6=y
+  CONFIG_ESP_HOSTED_SDIO_RESET_ACTIVE_HIGH=y
+  CONFIG_ESP_HOSTED_SDIO_SLOT_1=y
+  CONFIG_ESP_HOSTED_PRIV_SDIO_PIN_CLK_SLOT_1=43
+  CONFIG_ESP_HOSTED_PRIV_SDIO_PIN_CMD_SLOT_1=44
+  CONFIG_ESP_HOSTED_PRIV_SDIO_PIN_D0_SLOT_1=45
+  CONFIG_ESP_HOSTED_PRIV_SDIO_PIN_D1_4BIT_BUS_SLOT_1=46
+  CONFIG_ESP_HOSTED_PRIV_SDIO_PIN_D2_4BIT_BUS_SLOT_1=47
+  CONFIG_ESP_HOSTED_PRIV_SDIO_PIN_D3_4BIT_BUS_SLOT_1=48
+  CONFIG_ESP_HOSTED_SDIO_GPIO_RESET_SLAVE=42
+  # ESP-IDF 6.1: 無いとメモリが足りずに起動しない
+  CONFIG_SPIRAM=y
+  CONFIG_ESP_HOSTED_DFLT_TASK_FROM_SPIRAM=y
+  CONFIG_ESP_HOSTED_MEMPOOL_PREFER_SPIRAM=y
+  ```
+
+### ESP32-C5 (2.4 GHz と 5 GHz)
+
+- 両方のバンドで接続先を探します。一巡に約 12 秒かかるので、近くにあっても接続に 15 秒ほどかかることがあります。
+- 最初に見つかったものにつなぎます。両方のバンドが同じ SSID なら、たいてい 2.4 GHz になります。
+- AP になるときは 2.4 GHz だけです。
+
+### ステルスの SSID
+
+チップが聞くだけのチャンネルでは、ステルスの SSID が見つからないことがあります。12〜14 と、5 GHz のうちレーダーと共用する
+チャンネル (多くの国で 52〜144) です。
+
+## IPv4 と IPv6
+
+STA と有線 LAN は、IPv4 と IPv6 のうちネットワークにあるほうを使います。AP は IPv4 だけです。
+
+| SDK | 両方あるネットワーク | IPv6 だけのネットワーク |
+|---|---|---|
+| Arduino-ESP32 3.x | 対応 | 対応 |
+| Arduino-ESP32 2.x | 対応 | つながるが名前解決ができない (SDK が IPv6 で DNS サーバーを受け取れない) |
+| ESP-IDF | 下の設定で対応。無ければ IPv4 だけ | 下の設定で対応 |
+
+```ini
+CONFIG_LWIP_IPV6_AUTOCONFIG=y
+CONFIG_LWIP_IPV6_RDNSS_MAX_DNS_SERVERS=2
+CONFIG_LWIP_IPV6_DHCP6=y
+```
+
+ESP-IDF 5.1 以上では、IPv4 を外すこともできます (`CONFIG_LWIP_IPV4=n`)。ただし ESP-Hosted は IPv4 が無いとビルドできないので、
+ESP32-P4 の Wi-Fi には IPv4 が必要です。
+
+### どちらを使うか
+
+| ネットワークにあるもの | 既定 | `cfg.prefer_ipv6 = true` |
+|---|---|---|
+| IPv4 だけ | IPv4。すぐ完了 | IPv4。IPv6 を 10 秒待って完了 |
+| 両方 | IPv4。すぐ完了 | IPv6。届きしだい完了 |
+| IPv6 だけ | IPv6。IPv4 を 10 秒待って完了 | IPv6。DNS サーバーが分かりしだい完了 |
+| IPv6 だけ (ユニークローカル `fd00::/8`) | IPv6。時間切れまで待って完了 | IPv6。DNS サーバーが分かりしだい完了 |
+
+どの場合も、`begin()` の時間切れを超えては待ちません。時間切れになった時点で、どちらかのアドレスがあれば成功です。
+
+- `ip()` は優先するほうのアドレスを、無ければもう一方を返します。`ip(buf, len, net::Family::IPv6)` のように指定もできます。
+  `begin()` の後にアドレスが届き、`ip()` の結果が変わることがあります。
+- `syncTime()` は、サーバーごとに優先するほうで問い合わせ、だめならもう一方で問い合わせます。
+- IPv6 のアドレスがあっても、インターネットに出られるとは限りません。既定が IPv4 なのはこのためです。
+
+### 自分の通信で使う場合
+
+優先の設定が効くのは、`begin()`、`ip()`、`syncTime()` だけです。
+
+- `getaddrinfo()` は、`AF_UNSPEC` なら IPv4 のアドレスを先に問い合わせます。
+- SDK の DNS サーバーの表は、IPv4 と IPv6 で共用です。ルーターの通知が数分ごとに届くたび、IPv6 のサーバーが先頭に書かれます。
+  `syncTime()` は並べ直しますが、IPv6 のサーバーが応答しないネットワークでは、自分の通信が遅くなったり失敗したりすることがあります。
+- IPv6 のアドレスの期限切れは SDK が知らせないので、`isConnected()` は気付きません。
+
+## NTP で時刻を合わせる
+
+```cpp
+net::syncTime(net::NTP_SERVERS_JP, net::NTP_SERVER_COUNT);
+
+const char* const servers[] = {"ntp.example.org", "192.168.1.10"};  // 名前、IPv4 / IPv6 のアドレス
+net::syncTime(servers, 2);
+```
+
+日本 (`NTP_SERVERS_JP`)、米国 (`NTP_SERVERS_US`)、欧州 (`NTP_SERVERS_EU`)、中国 (`NTP_SERVERS_CN`) のリストがあります。
+サーバーの名前は `ntp.hpp` にあります。
+
+公開のサービスなので、たまに合わせるだけにしてください。
+時計は UTC です。`localtime()` を使う場合は、使う場所のタイムゾーンを設定します。
+
+```cpp
+setenv("TZ", "JST-9", 1);  // 日本の場合
+tzset();
+```
+
+| 場所 | `TZ` |
+|---|---|
+| 日本 | `JST-9` |
+| 中国 | `CST-8` |
+| 中央ヨーロッパ (ドイツ、フランス、イタリアなど) | `CET-1CEST,M3.5.0,M10.5.0/3` |
+| 英国 | `GMT0BST,M3.5.0/1,M10.5.0` |
+| 米国東部 | `EST5EDT,M3.2.0,M11.1.0` |
+| 米国太平洋 | `PST8PDT,M3.2.0,M11.1.0` |
+
+符号は逆です。UTC より 9 時間**進んでいる**場合に `-9` と書きます。コンマの後は、夏時間の始まりと終わりです。
+
+## うまく動かないとき
+
+理由はログに出ます。`M5_LOG_LEVEL=2` 以上でビルドしてください。Arduino IDE では「Core Debug Level」を設定します。
+`NDEBUG` を定義するとログは出ません。
+
+| ログ | 確かめること |
+|---|---|
+| `Station: no connection within ... ms` | SSID とパスワード。5 GHz を使えるのは ESP32-C5 だけです。[ステルスの SSID](#ステルスの-ssid) も参照 |
+| `The application uses Wi-Fi already` | `<WiFi.h>` を併用している |
+| `Ethernet: no link within ... ms` | ケーブル |
+| `Ethernet: is the PHY powered?` | 先に `M5.begin()` を呼ぶ。[CoreP4X](#corep4x-1) を参照 |
+| `No DNS server: names cannot be resolved` | IPv6 だけのネットワーク。[IPv4 と IPv6](#ipv4-と-ipv6) の設定を参照 |
+| `prefer_ipv6 is ignored` | 同じ設定を参照 |
+| `No valid reply of ...` | サーバーが応答しない、またはファイアウォールが UDP の 123 番を止めている |

@@ -5,7 +5,7 @@
  */
 /*!
   @file ntp.hpp
-  @brief Opt-in NTP time synchronization helper for the examples of M5Unit-*
+  @brief Opt-in NTP time synchronization helper
   @note M5Utility.h does not include this header
 */
 #ifndef M5_UTILITY_NET_NTP_HPP
@@ -26,9 +26,13 @@ constexpr size_t NTP_SERVER_COUNT{3};
   @note These are public services. Synchronize only now and then (NICT: 20 times an hour at most, on average)
  */
 ///@{
+//! For Japan
 constexpr const char* NTP_SERVERS_JP[NTP_SERVER_COUNT]{"ntp.nict.jp", "ntp.jst.mfeed.ad.jp", "time.cloudflare.com"};
+//! For the United States
 constexpr const char* NTP_SERVERS_US[NTP_SERVER_COUNT]{"time.cloudflare.com", "time.nist.gov", "time-a-g.nist.gov"};
+//! For Europe
 constexpr const char* NTP_SERVERS_EU[NTP_SERVER_COUNT]{"time.cloudflare.com", "ptbtime1.ptb.de", "ptbtime4.ptb.de"};
+//! For China
 constexpr const char* NTP_SERVERS_CN[NTP_SERVER_COUNT]{"ntp.aliyun.com", "ntp.tencent.com", "time.cloudflare.com"};
 ///@}
 
@@ -37,21 +41,24 @@ using wait_callback_t = void (*)(uint32_t elapsed_ms);
 
 /*!
   @brief Set the system clock (time()) from NTP servers, once
-  @param servers Server names or IPv4 addresses. They have to stay valid until this returns
+  @param servers Server names, or IPv4 or IPv6 addresses. They have to stay valid until this returns
   @param count Number of servers. They are asked one after the other, until one replies. Give more than one, because a
   server can be down, and the same server is asked again only after 4.5 seconds
-  @param timeout_ms How long to try. One server takes up to 4 seconds: 2.5 for its address and 1.5 for its reply
+  @param timeout_ms How long to try. One server takes up to 4 seconds (2.5 for its address and 1.5 for its reply), or 8
+  if it is asked over both IPv4 and IPv6
   @param on_wait Called about every second while waiting, e.g. to show the progress. Can be null. Keep it short: a reply
   that arrives meanwhile is seen late, which makes the time wrong by up to half of that
   @return True if the clock has been set
   @note Connect to a network first, with net::begin() or in any other way. Returns false at once in the access point
   mode of net::begin()
-  @note Only IPv4 so far
+  @note Asks over IPv4 and IPv6, as far as there are own addresses. The order is the one of the last net::begin()
+  (config_t::prefer_ipv6), or else IPv4 first. A server without an address of one family is asked over the other at
+  once. With IPv6 only, at least one server has to have IPv6: each of the lists above has one
   @note Does not use SNTP of ESP-IDF (esp_sntp, configTime()). If that runs too, both set the clock
   @note Not for calls from several tasks at the same time
   @note Sets UTC, and leaves the time zone alone. For localtime(), set it in the application:
   @code
-  setenv("TZ", "JST-9", 1);
+  setenv("TZ", "JST-9", 1);  // Japan. See docs/network.md for other places
   tzset();
   @endcode
   @code
