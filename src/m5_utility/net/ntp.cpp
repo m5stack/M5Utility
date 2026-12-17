@@ -191,7 +191,7 @@ void start_resolve(void* arg)
 
     // An address of the other family would be looked up as if it were a name
     if (ipaddr_aton(request.name, &address)) {
-        finish_resolve((IP_IS_V6(&address) != 0) == ipv6 ? &address : nullptr);
+        finish_resolve((IP_IS_V6_VAL(address) != 0) == ipv6 ? &address : nullptr);
         return;
     }
     const err_t err = dns_gethostbyname_addrtype(request.name, &address, on_resolved,
@@ -286,7 +286,7 @@ bool wait_for_reply(int64_t& unix_us, int64_t& received_at, const int sock, cons
 socklen_t to_sockaddr(sockaddr_storage& to, const ip_addr_t& address)
 {
 #if LWIP_IPV6
-    if (IP_IS_V6(&address)) {
+    if (IP_IS_V6_VAL(address)) {
         auto& in6       = reinterpret_cast<sockaddr_in6&>(to);
         in6.sin6_family = AF_INET6;
         in6.sin6_port   = htons(NTP_PORT);
@@ -296,7 +296,7 @@ socklen_t to_sockaddr(sockaddr_storage& to, const ip_addr_t& address)
     }
 #endif
 #if LWIP_IPV4
-    if (IP_IS_V4(&address)) {
+    if (IP_IS_V4_VAL(address)) {
         auto& in           = reinterpret_cast<sockaddr_in&>(to);
         in.sin_family      = AF_INET;
         in.sin_port        = htons(NTP_PORT);

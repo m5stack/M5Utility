@@ -20,8 +20,7 @@
 #include <esp_idf_version.h>
 #endif
 
-// The helpers use IPv4. A project for IPv6 only (CONFIG_LWIP_IPV4=n) has to build too, whether it uses them or not.
-// That option does not exist before ESP-IDF 5.1
+// Either family will do. The option to leave IPv4 out does not exist before ESP-IDF 5.1
 #if defined(ESP_PLATFORM)
 #if ESP_IDF_VERSION < ESP_IDF_VERSION_VAL(5, 1, 0) || defined(CONFIG_LWIP_IPV4)
 #define M5UTILITY_NET_HAS_IPV4 1
@@ -38,10 +37,12 @@
 #define M5UTILITY_NET_HAS_IPV6 0
 #endif
 
+#define M5UTILITY_NET_HAS_IP (M5UTILITY_NET_HAS_IPV4 || M5UTILITY_NET_HAS_IPV6)
+
 // A component can be missing from an ESP-IDF build that limits COMPONENTS, hence the header checks.
 // SOC_WIFI_SUPPORTED does not exist in ESP-IDF 4.4 (Arduino-ESP32 2.x), which has CONFIG_ESP32_WIFI_ENABLED.
 // ESP32-P4 has esp_wifi.h even without a radio, so the header alone says nothing.
-#if M5UTILITY_NET_HAS_IPV4 && \
+#if M5UTILITY_NET_HAS_IP && \
     (SOC_WIFI_SUPPORTED || defined(CONFIG_ESP32_WIFI_ENABLED) || defined(CONFIG_ESP_WIFI_REMOTE_ENABLED))
 #if defined(ARDUINO) && defined(CONFIG_IDF_TARGET_ESP32P4) && !__has_include(<esp32-hal-hosted.h>)
 // Arduino-ESP32 before 3.3.1 can start ESP-Hosted only through <WiFi.h>
@@ -54,7 +55,7 @@
 #endif
 
 // esp_eth_phy_new_generic() exists from ESP-IDF 5.4
-#if M5UTILITY_NET_HAS_IPV4 && defined(CONFIG_IDF_TARGET_ESP32P4)
+#if M5UTILITY_NET_HAS_IP && defined(CONFIG_IDF_TARGET_ESP32P4)
 #if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(5, 4, 0) && defined(CONFIG_ETH_USE_ESP32_EMAC) && \
     __has_include(<esp_eth.h>) && __has_include(<nvs_flash.h>)
 #define M5UTILITY_NET_HAS_ETHERNET 1
@@ -64,7 +65,8 @@
 #define M5UTILITY_NET_HAS_ETHERNET 0
 #endif
 
-#if M5UTILITY_NET_HAS_IPV4
+// Does not need the autoconfiguration: the application can have set the address
+#if M5UTILITY_NET_HAS_IPV4 || defined(CONFIG_LWIP_IPV6)
 #if __has_include(<esp_netif.h>) && __has_include(<lwip/sockets.h>)
 #define M5UTILITY_NET_HAS_NTP 1
 #endif
@@ -137,7 +139,8 @@ bool format_ipv6(char* buf, const size_t len, const ipv6_t& address);  // As in 
 struct progress_t {
     bool ipv4;
     Ipv6Kind ipv6;
-    bool dns;                // Any DNS server is known
+    bool dns;                // A DNS server with an IPv6 address is known, which does not need IPv4
+    bool ipv4_dns;           // One with an IPv4 address. DHCP sets it 1 to 2 seconds before the own address
     uint32_t since_ipv4_ms;  // Valid if there is an IPv4 address
     uint32_t since_ipv6_ms;  // Valid if there is an IPv6 address
 };
@@ -159,7 +162,7 @@ public:
     bool any() const;
     // Writes an empty string if there is no such address, or it does not fit
     bool get(char* buf, const size_t len, const Family family, const bool prefer_ipv6) const;
-    progress_t progress(const bool dns) const;
+    progress_t progress(const bool dns, const bool ipv4_dns = false) const;
 
 private:
     struct {
@@ -175,10 +178,10 @@ private:
     } _data{};
 };
 // False if there is no address at all in time. An address of the other family will do then
-// request_dns is called once if only IPv6 has arrived, without a DNS server
+// request_dns is called once if it is time for start_dhcp6()
 bool wait_for_address(const AddressState& state, const bool prefer_ipv6, const uint32_t timeout_ms,
                       void (*request_dns)() = nullptr);
-// Is it time to ask for a DNS server with DHCPv6? Not with IPv4, because the answer would replace the servers of that
+// Is it time for DHCPv6, to get a DNS server? Not with IPv4, because the answer would replace the servers of that
 bool wants_dhcp6(const progress_t& p, const bool prefer_ipv6, const bool can_ipv4);
 #if M5UTILITY_NET_HAS_WIFI || M5UTILITY_NET_HAS_ETHERNET
 // When the link is up. The addresses arrive with IP_EVENT_GOT_IP6
@@ -208,12 +211,17 @@ bool arrange_dns(dns_server_t* table, const size_t count, const dns_server_t* le
 // Waits until function is done. The functions of lwIP have to be called in its own task. False if it was not called
 bool run_in_tcpip(void (*function)(void*), void* arg);
 #endif
-bool has_dns();                               // Is any server set?
+struct dns_families_t {
+    bool ipv4;
+    bool ipv6;
+};
+dns_families_t find_dns();                    // What kinds of servers are set?
 void remember_ipv4_dns();                     // When the IPv4 address has arrived
 void keep_dns_order(const bool prefer_ipv6);  // Before names are resolved
 void forget_dns();                            // When the connection is lost
 #if M5UTILITY_NET_HAS_WIFI || M5UTILITY_NET_HAS_ETHERNET
-// Asks for DNS servers. One interface at a time. Does nothing without CONFIG_LWIP_IPV6_DHCP6
+// Asks for DNS servers if the router says that there are some. One interface at a time. Does nothing without
+// CONFIG_LWIP_IPV6_DHCP6
 void start_dhcp6(esp_netif_t* netif);
 void stop_dhcp6();  // Before the interface goes away
 #endif

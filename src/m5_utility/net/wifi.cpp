@@ -207,6 +207,8 @@ bool start_station(const config_t& cfg, const board_config_t& board)
     return true;
 }
 
+#if M5UTILITY_NET_HAS_IPV4
+
 bool start_access_point(const config_t& cfg, const board_config_t& board)
 {
     if (!initialize_driver(WIFI_MODE_AP, board)) {
@@ -230,6 +232,16 @@ bool start_access_point(const config_t& cfg, const board_config_t& board)
     addresses.setIpv4(info.ip.addr);
     return true;
 }
+
+#else
+
+bool start_access_point(const config_t&, const board_config_t&)
+{
+    M5_LIB_LOGE("An access point needs IPv4 (CONFIG_LWIP_IPV4)");
+    return false;
+}
+
+#endif
 
 void stop_wifi()
 {

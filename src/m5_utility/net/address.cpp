@@ -221,10 +221,11 @@ bool AddressState::get(char* buf, const size_t len, const Family family, const b
     return use_ipv4 && format_ip(buf, len, ipv4);
 }
 
-progress_t AddressState::progress(const bool dns) const
+progress_t AddressState::progress(const bool dns, const bool ipv4_dns) const
 {
     progress_t p{};
-    p.dns = dns;
+    p.dns      = dns;
+    p.ipv4_dns = ipv4_dns;
     const lock_t lock{};
     const auto now = m5::utility::millis();  // Within the lock: an address must not be newer than this
     if (_data.ipv4 != 0) {
@@ -243,10 +244,13 @@ progress_t AddressState::progress(const bool dns) const
 
 bool wants_dhcp6(const progress_t& p, const bool prefer_ipv6, const bool can_ipv4)
 {
-    if (p.ipv4 || p.ipv6 == Ipv6Kind::None || p.dns) {
+    if (p.ipv4 || p.ipv4_dns || p.dns) {
         return false;
     }
-    return prefer_ipv6 || !can_ipv4 || p.since_ipv6_ms >= FAMILY_WAIT_MS / 2;
+    if (!can_ipv4) {
+        return true;  // Early, so that the first router advertisement starts it
+    }
+    return p.ipv6 != Ipv6Kind::None && (prefer_ipv6 || p.since_ipv6_ms >= FAMILY_WAIT_MS / 2);
 }
 
 bool wait_for_address(const AddressState& state, const bool prefer_ipv6, const uint32_t timeout_ms,
@@ -254,10 +258,16 @@ bool wait_for_address(const AddressState& state, const bool prefer_ipv6, const u
 {
     constexpr bool can_ipv4{M5UTILITY_NET_HAS_IPV4 != 0};
     constexpr bool can_ipv6{M5UTILITY_NET_HAS_IPV6 != 0};
-    bool requested{};
+    bool requested{}, remembered{};
     return wait_until(
                [&]() {
-                   const progress_t p = state.progress(has_dns());
+                   const dns_families_t dns = find_dns();
+                   const progress_t p       = state.progress(dns.ipv6, dns.ipv4);
+                   if (dns.ipv4 && !remembered) {
+                       // A router advertisement can replace it before the address arrives
+                       remembered = true;
+                       remember_ipv4_dns();
+                   }
                    if (request_dns && !requested && wants_dhcp6(p, prefer_ipv6, can_ipv4)) {
                        requested = true;
                        request_dns();

@@ -411,6 +411,11 @@ TEST(NetComplete, PrefersIpv6)
         EXPECT_TRUE(complete(progress(false, kind, true, 0)));
         EXPECT_FALSE(complete(progress(false, kind, false, FAMILY_WAIT_MS - 1))) << "names cannot be resolved yet";
         EXPECT_TRUE(complete(progress(false, kind, false, FAMILY_WAIT_MS)));
+
+        // Out of reach without an IPv4 address
+        progress_t p = progress(false, kind, false, 0);
+        p.ipv4_dns   = true;
+        EXPECT_FALSE(complete(p));
     }
 }
 
@@ -530,7 +535,9 @@ TEST(NetAddress, Progress)
     const ipv6_t global = make_ipv6(0x2001, 0xdb8, 0, 0, 0, 0, 0, 1);
     AddressState state{};
     EXPECT_TRUE(state.progress(true).dns);
-    EXPECT_FALSE(state.progress(false).dns);
+    EXPECT_FALSE(state.progress(true).ipv4_dns);
+    EXPECT_FALSE(state.progress(false, true).dns);
+    EXPECT_TRUE(state.progress(false, true).ipv4_dns);
 
     state.setIpv4(ipv4);
     m5::utility::delay(ADDRESS_DELAY_MS);
@@ -586,9 +593,6 @@ TEST(NetAddress, WaitAsksForDnsOnce)
     const auto count = []() { ++calls; };
 
     AddressState state{};
-    EXPECT_FALSE(wait_for_address(state, true, ADDRESS_WAIT_MS * 3, count));
-    EXPECT_EQ(calls, 0) << "there is no address to ask with";
-
     state.addIpv6(make_ipv6(0xfd00, 0, 0, 0, 0, 0, 0, 1));
     EXPECT_TRUE(wait_for_address(state, true, ADDRESS_WAIT_MS * 3, count));
     EXPECT_EQ(calls, 1);
@@ -612,6 +616,15 @@ TEST(NetAddress, WantsDhcp6)
         }
     }
     EXPECT_FALSE(wants_dhcp6(progress(false, Ipv6Kind::None, false, half), true, true));
+
+    // Nothing to wait for without IPv4: the first router advertisement can start it then
+    EXPECT_TRUE(wants_dhcp6(progress(false, Ipv6Kind::None, false, 0), false, false));
+
+    // The server of IPv4 is there some time before its address
+    progress_t p = progress(false, Ipv6Kind::Global, false, half);
+    p.ipv4_dns   = true;
+    EXPECT_FALSE(wants_dhcp6(p, true, true));
+    EXPECT_FALSE(wants_dhcp6(p, false, true));
 }
 
 namespace {

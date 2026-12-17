@@ -20,6 +20,7 @@
 #include <esp_netif_net_stack.h>
 #include <lwip/dhcp6.h>
 #include <lwip/dns.h>
+#include <lwip/nd6.h>
 #endif
 
 namespace {
@@ -185,8 +186,10 @@ void remember(void*)
             found[count++] = server;
         }
     }
-    std::memcpy(learned_servers, found, sizeof(found));
-    learned_count = count;
+    if (count > 0) {
+        std::memcpy(learned_servers, found, sizeof(found));
+        learned_count = count;
+    }
 }
 
 void arrange(void* arg)
@@ -241,8 +244,9 @@ void start_stateless(void* arg)
     auto* netif = static_cast<struct netif*>(arg);
     if (netif && !dhcp6_netif && dhcp6_enable_stateless(netif) == ERR_OK) {
         dhcp6_netif = netif;
-        // It waits for the next router advertisement, but the one with our address has just been
-        dhcp6_nd6_ra_trigger(netif, 0, 1);
+        // It starts with the next router advertisement that tells to, but the one with our address has been already.
+        // Ask the router for another one
+        nd6_restart_netif(netif);
     }
 }
 
@@ -266,16 +270,18 @@ namespace utility {
 namespace net {
 namespace detail {
 
-bool has_dns()
+dns_families_t find_dns()
 {
+    dns_families_t found{};
 #if M5UTILITY_NET_HAS_WIFI || M5UTILITY_NET_HAS_ETHERNET
     for (uint8_t i = 0; i < DNS_MAX_SERVERS; ++i) {
-        if (!ip_addr_isany(dns_getserver(i))) {
-            return true;
+        const ip_addr_t* address = dns_getserver(i);
+        if (!ip_addr_isany(address)) {
+            (IP_IS_V6(address) ? found.ipv6 : found.ipv4) = true;
         }
     }
 #endif
-    return false;
+    return found;
 }
 
 void remember_ipv4_dns()

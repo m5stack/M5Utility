@@ -201,6 +201,9 @@ bool initialize_stack()
         return false;
     }
     return true;
+#elif defined(ESP_PLATFORM) && !M5UTILITY_NET_HAS_IP
+    M5_LIB_LOGE("Without IPv4, this needs CONFIG_LWIP_IPV6 and CONFIG_LWIP_IPV6_AUTOCONFIG");
+    return false;
 #else
     M5_LIB_LOGE("Not supported on this target");
     return false;
@@ -229,7 +232,7 @@ bool begin(const config_t& cfg, const board_config_t& board)
     if (current_mode != Mode::AccessPoint) {
         detail::keep_dns_order(cfg.prefer_ipv6);
         char ipv4[IP_LENGTH]{};
-        if (!ip(ipv4, sizeof(ipv4), Family::IPv4) && !detail::has_dns()) {
+        if (!ip(ipv4, sizeof(ipv4), Family::IPv4) && !detail::find_dns().ipv6) {
             M5_LIB_LOGW("No DNS server: names cannot be resolved (CONFIG_LWIP_IPV6_RDNSS_MAX_DNS_SERVERS?)");
         }
     }
