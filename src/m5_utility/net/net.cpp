@@ -84,6 +84,24 @@ void config_t::useAccessPoint(const char* ssid, const char* password, const uint
     access_point_max_clients = max_clients;
 }
 
+board_config_t boardConfigCoreP4X()
+{
+    constexpr int8_t sdio[7]{43, 44, 45, 46, 47, 48, 42};
+    constexpr int8_t rmii[7]{32, 33, 41, 35, 28, 29, 30};
+    board_config_t board{};
+    for (int i = 0; i < 7; ++i) {
+        board.sdio[i]     = sdio[i];
+        board.eth_rmii[i] = rmii[i];
+    }
+    board.has_wifi     = false;
+    board.has_ethernet = true;
+    board.eth_mdc      = 31;
+    board.eth_mdio     = 36;
+    board.eth_reset    = 52;
+    board.eth_phy_addr = 1;
+    return board;
+}
+
 namespace detail {
 
 bool is_valid_config(const config_t& cfg)
@@ -127,6 +145,9 @@ Mode try_in_order(const config_t& cfg, const board_config_t& board, const driver
             return Mode::Ethernet;
         }
         driver.stop_ethernet();
+    }
+    if ((cfg.use_station || cfg.use_access_point) && !board.has_wifi) {
+        M5_LIB_LOGW("Wi-Fi is not tried: board_config_t::has_wifi is false (CoreP4X: set it if the add-on is there)");
     }
     if (cfg.use_station && board.has_wifi) {
         if (driver.start_station(cfg, board)) {

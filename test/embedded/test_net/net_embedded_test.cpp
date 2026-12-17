@@ -33,6 +33,10 @@
 #if !defined(M5UTILITY_TEST_PASS)
 #define M5UTILITY_TEST_PASS ""
 #endif
+// CoreP4X: "1" with a LAN cable to a router, "0" without a cable
+#if !defined(M5UTILITY_TEST_LAN_CABLE)
+#define M5UTILITY_TEST_LAN_CABLE ""
+#endif
 
 namespace net = m5::utility::net;
 using net::Mode;
@@ -443,4 +447,81 @@ TEST(Ntp, KeepsTimeZone)
     gmtime_r(&now, &utc);
     localtime_r(&now, &local);
     EXPECT_EQ((local.tm_hour - utc.tm_hour + 24) % 24, 9) << "time() is UTC, localtime() is the time zone";
+}
+
+TEST(Ethernet, Connected)
+{
+    if (std::string(M5UTILITY_TEST_LAN_CABLE) != "1") {
+        GTEST_SKIP() << "M5UTILITY_TEST_LAN_CABLE is not 1";
+    }
+    // The station is not tried when there is a cable
+    net::config_t cfg{};
+    cfg.useStation("M5Utility-no-such-ap", "m5utility");
+    uint32_t heap{};
+    for (int i = 0; i < 4; ++i) {
+        const auto start_at = m5::utility::millis();
+        EXPECT_TRUE(net::begin(cfg)) << i;
+        M5_LOGI("Ethernet: %lu ms", static_cast<unsigned long>(m5::utility::elapsedSince(start_at)));
+        char buf[16]{};
+        EXPECT_EQ(net::mode(), Mode::Ethernet) << i;
+        EXPECT_TRUE(net::isConnected()) << i;
+        EXPECT_TRUE(net::ip(buf, sizeof(buf))) << i;
+        EXPECT_STRNE(buf, "0.0.0.0") << i;
+        net::end();
+        expect_not_connected();
+        if (i == 0) {
+            heap = esp_get_free_heap_size();  // The first time includes what stays allocated
+        }
+    }
+    const uint32_t last = esp_get_free_heap_size();
+    M5_LOGI("Free heap: %lu -> %lu", static_cast<unsigned long>(heap), static_cast<unsigned long>(last));
+    EXPECT_LE(heap, last + 512);
+}
+
+TEST(Ethernet, ReachesInternet)
+{
+    if (std::string(M5UTILITY_TEST_LAN_CABLE) != "1") {
+        GTEST_SKIP() << "M5UTILITY_TEST_LAN_CABLE is not 1";
+    }
+    EXPECT_TRUE(net::begin(net::config_t{}));
+    const std::string status = http_status_line("m5stack.com");
+    EXPECT_EQ(status.substr(0, 7), "HTTP/1.") << status;
+    set_clock(1000);
+    EXPECT_TRUE(net::syncTime(net::NTP_SERVERS_JP, net::NTP_SERVER_COUNT));
+    EXPECT_GT(time(nullptr), EPOCH_2026);
+    net::end();
+}
+
+TEST(Ethernet, NoAddressInTime)
+{
+    if (std::string(M5UTILITY_TEST_LAN_CABLE) != "1") {
+        GTEST_SKIP() << "M5UTILITY_TEST_LAN_CABLE is not 1";
+    }
+    // The same as a cable to something without a DHCP server
+    net::config_t cfg{};
+    cfg.ethernet_ip_timeout_ms = 1;
+    EXPECT_FALSE(net::begin(cfg));
+    expect_not_connected();
+    // A failure does not get in the way of the next one
+    EXPECT_TRUE(net::begin(net::config_t{}));
+    EXPECT_EQ(net::mode(), Mode::Ethernet);
+    net::end();
+}
+
+TEST(Ethernet, NoCable)
+{
+    if (std::string(M5UTILITY_TEST_LAN_CABLE) != "0") {
+        GTEST_SKIP() << "M5UTILITY_TEST_LAN_CABLE is not 0";
+    }
+    // Wi-Fi is not tried, because it needs an add-on board
+    net::config_t cfg{};
+    cfg.useStation("M5Utility-no-such-ap", "m5utility");
+    for (int i = 0; i < 2; ++i) {
+        const auto start_at = m5::utility::millis();
+        EXPECT_FALSE(net::begin(cfg));
+        const auto elapsed = m5::utility::elapsedSince(start_at);
+        EXPECT_GE(elapsed, 3000U);
+        EXPECT_LT(elapsed, 5000U);
+        expect_not_connected();
+    }
 }

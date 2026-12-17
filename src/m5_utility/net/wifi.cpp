@@ -30,7 +30,9 @@
 
 namespace {
 
-constexpr uint32_t POLL_INTERVAL_MS{20};
+using m5::utility::net::detail::succeeded;
+using m5::utility::net::detail::wait_until;
+
 constexpr uint32_t START_TIMEOUT_MS{3000};
 constexpr uint32_t STOP_TIMEOUT_MS{1000};
 // The firmware of the companion chip keeps its event handlers at esp_wifi_deinit(), so that every event arrives once
@@ -77,28 +79,6 @@ void on_event(void*, esp_event_base_t base, int32_t id, void* data)
             esp_wifi_connect();
         }
     }
-}
-
-template <typename Predicate>
-bool wait_until(Predicate predicate, const uint32_t timeout_ms)
-{
-    const auto start_at = m5::utility::millis();
-    while (!predicate()) {
-        if (m5::utility::hasElapsed(start_at, timeout_ms)) {
-            return false;
-        }
-        m5::utility::delay(POLL_INTERVAL_MS);
-    }
-    return true;
-}
-
-bool succeeded(const esp_err_t err, const char* what)
-{
-    if (err != ESP_OK) {
-        M5_LIB_LOGE("%s: %s", what, esp_err_to_name(err));
-        return false;
-    }
-    return true;
 }
 
 // The SDK aborts when a default interface is created twice, e.g. in a sketch that uses <WiFi.h> as well

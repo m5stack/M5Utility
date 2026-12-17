@@ -5,15 +5,126 @@
  */
 /*!
   @file ethernet.cpp
-  @brief Network connection helpers for examples: wired Ethernet of CoreP4X
+  @brief Network connection helpers for examples: wired Ethernet
+  @note Supports a PHY on the RMII pins of ESP32-P4. Ethernet chips on SPI (W5500 etc.) are not supported yet
 */
 #include "net_internal.hpp"
-#include "../log/library_log.hpp"
 
 #if M5UTILITY_NET_HAS_ETHERNET
+#include <atomic>
+
 #include <esp_eth.h>
+#include <esp_eth_mac_esp.h>
 #include <esp_event.h>
 #include <esp_netif.h>
+
+namespace {
+
+using m5::utility::net::board_config_t;
+using m5::utility::net::detail::succeeded;
+using m5::utility::net::detail::wait_until;
+
+constexpr uint32_t LINK_CHECK_INTERVAL_MS{200};
+constexpr uint32_t STOP_TIMEOUT_MS{1000};
+// The PHY makes the clock of the MAC, and only after its reset
+constexpr uint32_t RESET_US{10000};
+constexpr uint32_t RESET_WAIT_MS{100};
+
+// Used by begin()/end() only
+esp_eth_mac_t* mac{};
+esp_eth_phy_t* phy{};
+esp_eth_handle_t driver{};
+esp_netif_t* eth_netif{};
+esp_eth_netif_glue_handle_t glue{};
+esp_event_handler_instance_t eth_handler{};
+esp_event_handler_instance_t ip_handler{};
+bool driver_started{};
+
+// Shared with the event handler
+std::atomic<bool> link_up{false};
+std::atomic<bool> stopped{false};
+// The own address (network byte order), 0 while there is none. It is a copy, because end() can destroy the interface
+// while another task asks for the address
+std::atomic<uint32_t> address{0};
+
+void on_event(void*, esp_event_base_t base, int32_t id, void* data)
+{
+    if (base == IP_EVENT) {
+        if (id == IP_EVENT_ETH_GOT_IP) {
+            address = static_cast<const ip_event_got_ip_t*>(data)->ip_info.ip.addr;
+        } else if (id == IP_EVENT_ETH_LOST_IP) {
+            address = 0;
+        }
+    } else if (id == ETHERNET_EVENT_CONNECTED) {
+        link_up = true;
+    } else if (id == ETHERNET_EVENT_DISCONNECTED || id == ETHERNET_EVENT_STOP) {
+        link_up = false;
+        address = 0;
+        if (id == ETHERNET_EVENT_STOP) {
+            stopped = true;
+        }
+    }
+}
+
+// What fails here is cleaned up by stop_ethernet()
+bool install_driver(const board_config_t& board)
+{
+    // ETH_ESP32_EMAC_DEFAULT_CONFIG() of ESP-IDF 5.5 does not compile as C++20 and later
+    eth_esp32_emac_config_t emac_cfg{};
+    const eth_mac_config_t mac_cfg               = ETH_MAC_DEFAULT_CONFIG();
+    emac_cfg.smi_gpio.mdc_num                    = board.eth_mdc;
+    emac_cfg.smi_gpio.mdio_num                   = board.eth_mdio;
+    emac_cfg.interface                           = EMAC_DATA_INTERFACE_RMII;
+    emac_cfg.dma_burst_len                       = ETH_DMA_BURST_LEN_32;
+    emac_cfg.clock_config_out_in.rmii.clock_mode = EMAC_CLK_EXT_IN;
+    emac_cfg.clock_config_out_in.rmii.clock_gpio = -1;
+    emac_cfg.clock_config.rmii.clock_mode        = EMAC_CLK_EXT_IN;
+    emac_cfg.clock_config.rmii.clock_gpio        = board.eth_rmii[0];
+    emac_cfg.emac_dataif_gpio.rmii.tx_en_num     = board.eth_rmii[1];
+    emac_cfg.emac_dataif_gpio.rmii.txd0_num      = board.eth_rmii[2];
+    emac_cfg.emac_dataif_gpio.rmii.txd1_num      = board.eth_rmii[3];
+    emac_cfg.emac_dataif_gpio.rmii.crs_dv_num    = board.eth_rmii[4];
+    emac_cfg.emac_dataif_gpio.rmii.rxd0_num      = board.eth_rmii[5];
+    emac_cfg.emac_dataif_gpio.rmii.rxd1_num      = board.eth_rmii[6];
+    mac                                          = esp_eth_mac_new_esp32(&emac_cfg, &mac_cfg);
+
+    eth_phy_config_t phy_cfg        = ETH_PHY_DEFAULT_CONFIG();
+    phy_cfg.phy_addr                = board.eth_phy_addr;
+    phy_cfg.reset_gpio_num          = board.eth_reset;
+    phy_cfg.hw_reset_assert_time_us = RESET_US;
+    phy_cfg.post_hw_reset_delay_ms  = RESET_WAIT_MS;
+    phy_cfg.autonego_timeout_ms     = 0;  // esp_eth_start() would wait for 4 seconds without a cable
+    phy                             = esp_eth_phy_new_generic(&phy_cfg);
+    if (!mac || !phy) {
+        M5_LIB_LOGE("Ethernet: cannot create the MAC or the PHY");
+        return false;
+    }
+    esp_eth_config_t eth_cfg     = ETH_DEFAULT_CONFIG(mac, phy);
+    eth_cfg.check_link_period_ms = LINK_CHECK_INTERVAL_MS;
+    return succeeded(esp_eth_driver_install(&eth_cfg, &driver), "esp_eth_driver_install");
+}
+
+bool start_driver()
+{
+    const esp_netif_config_t netif_cfg = ESP_NETIF_DEFAULT_ETH();
+    eth_netif                          = esp_netif_new(&netif_cfg);
+    glue                               = esp_eth_new_netif_glue(driver);
+    if (!eth_netif || !glue) {
+        M5_LIB_LOGE("Ethernet: cannot create the network interface");
+        return false;
+    }
+    if (!succeeded(esp_netif_attach(eth_netif, glue), "esp_netif_attach") ||
+        !succeeded(esp_event_handler_instance_register(ETH_EVENT, ESP_EVENT_ANY_ID, on_event, nullptr, &eth_handler),
+                   "register ETH_EVENT") ||
+        !succeeded(esp_event_handler_instance_register(IP_EVENT, ESP_EVENT_ANY_ID, on_event, nullptr, &ip_handler),
+                   "register IP_EVENT")) {
+        return false;
+    }
+    driver_started = succeeded(esp_eth_start(driver), "esp_eth_start");
+    return driver_started;
+}
+
+}  // namespace
 #endif
 
 namespace m5 {
@@ -21,15 +132,88 @@ namespace utility {
 namespace net {
 namespace detail {
 
-bool start_ethernet(const config_t&, const board_config_t&)
-{
 #if M5UTILITY_NET_HAS_ETHERNET
-    const eth_phy_config_t phy_cfg = ETH_PHY_DEFAULT_CONFIG();
-    esp_eth_phy_t* phy             = esp_eth_phy_new_generic(&phy_cfg);
+
+bool start_ethernet(const config_t& cfg, const board_config_t& board)
+{
+    if (esp_netif_get_handle_from_ifkey("ETH_DEF")) {
+        M5_LIB_LOGE("The application uses Ethernet already (<ETH.h>?)");
+        return false;
+    }
+    if (!install_driver(board) || !start_driver()) {
+        return false;
+    }
+    if (!wait_until([] { return link_up.load(); }, cfg.ethernet_link_timeout_ms)) {
+        M5_LIB_LOGW("Ethernet: no link within %lu ms (no cable?)",
+                    static_cast<unsigned long>(cfg.ethernet_link_timeout_ms));
+        return false;
+    }
+    if (!wait_until([] { return address != 0; }, cfg.ethernet_ip_timeout_ms)) {
+        M5_LIB_LOGW("Ethernet: no address within %lu ms", static_cast<unsigned long>(cfg.ethernet_ip_timeout_ms));
+        return false;
+    }
+    return true;
+}
+
+void stop_ethernet()
+{
+    if (driver_started) {
+        stopped = false;
+        // Let the handlers finish, before what they use goes away
+        if (succeeded(esp_eth_stop(driver), "esp_eth_stop") &&
+            !wait_until([] { return stopped.load(); }, STOP_TIMEOUT_MS)) {
+            M5_LIB_LOGW("Ethernet: no stop event");
+        }
+        driver_started = false;
+    }
+    if (eth_handler) {
+        esp_event_handler_instance_unregister(ETH_EVENT, ESP_EVENT_ANY_ID, eth_handler);
+        eth_handler = nullptr;
+    }
+    if (ip_handler) {
+        esp_event_handler_instance_unregister(IP_EVENT, ESP_EVENT_ANY_ID, ip_handler);
+        ip_handler = nullptr;
+    }
+    if (glue) {
+        esp_eth_del_netif_glue(glue);
+        glue = nullptr;
+    }
+    if (eth_netif) {
+        esp_netif_destroy(eth_netif);
+        eth_netif = nullptr;
+    }
+    if (driver) {
+        succeeded(esp_eth_driver_uninstall(driver), "esp_eth_driver_uninstall");
+        driver = nullptr;
+    }
     if (phy) {
         phy->del(phy);
+        phy = nullptr;
     }
-#endif
+    if (mac) {
+        mac->del(mac);
+        mac = nullptr;
+    }
+    link_up = false;
+    address = 0;
+}
+
+bool is_ethernet_connected()
+{
+    return link_up && address != 0;
+}
+
+bool ethernet_ip(uint32_t& addr)
+{
+    addr = address;
+    return addr != 0;
+}
+
+#else
+
+bool start_ethernet(const config_t&, const board_config_t&)
+{
+    M5_LIB_LOGW("Wired Ethernet is not supported in this build");
     return false;
 }
 
@@ -46,6 +230,8 @@ bool ethernet_ip(uint32_t&)
 {
     return false;
 }
+
+#endif
 
 }  // namespace detail
 }  // namespace net

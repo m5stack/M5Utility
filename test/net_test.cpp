@@ -222,6 +222,46 @@ TEST(NetOrder, AllFail)
     EXPECT_EQ(calls, "EeSwAw");
 }
 
+TEST(NetBoard, CoreP4X)
+{
+    const board_config_t board = m5::utility::net::boardConfigCoreP4X();
+    EXPECT_FALSE(board.has_wifi) << "Wi-Fi needs an add-on board";
+    EXPECT_TRUE(board.has_ethernet);
+    EXPECT_EQ(board.eth_mdc, 31);
+    EXPECT_EQ(board.eth_mdio, 36);
+    EXPECT_EQ(board.eth_reset, 52);
+    EXPECT_EQ(board.eth_phy_addr, 1);
+    const int8_t rmii[7]{32, 33, 41, 35, 28, 29, 30};
+    const int8_t sdio[7]{43, 44, 45, 46, 47, 48, 42};
+    for (int i = 0; i < 7; ++i) {
+        EXPECT_EQ(board.eth_rmii[i], rmii[i]) << i;
+        EXPECT_EQ(board.sdio[i], sdio[i]) << i;
+    }
+
+    // With and without the add-on board
+    prepare(false, true, true);
+    EXPECT_EQ(try_in_order(everything(), board, driver), Mode::None);
+    EXPECT_EQ(calls, "Ee");
+    board_config_t with_wifi = board;
+    with_wifi.has_wifi       = true;
+    prepare(false, true, true);
+    EXPECT_EQ(try_in_order(everything(), with_wifi, driver), Mode::Station);
+    EXPECT_EQ(calls, "EeS");
+}
+
+// This file does not include M5Unified, which only ESP32-P4 needs
+#if !defined(CONFIG_IDF_TARGET_ESP32P4)
+TEST(NetBoard, WithoutM5Unified)
+{
+    const board_config_t board = m5::utility::net::boardConfig();
+    EXPECT_TRUE(board.has_wifi);
+    EXPECT_FALSE(board.has_ethernet);
+    // Not called, because that would initialize the network stack on hardware
+    bool (*const begin)(const config_t&) = &m5::utility::net::begin;
+    EXPECT_NE(begin, nullptr);
+}
+#endif
+
 TEST(NetIp, Format)
 {
     auto address = [](const uint8_t a, const uint8_t b, const uint8_t c, const uint8_t d) {

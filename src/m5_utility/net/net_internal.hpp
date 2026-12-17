@@ -11,6 +11,8 @@
 #define M5_UTILITY_NET_NET_INTERNAL_HPP
 
 #include "net.hpp"
+#include "../compatibility_feature.hpp"
+#include "../log/library_log.hpp"
 
 #if defined(ESP_PLATFORM)
 #include <sdkconfig.h>
@@ -35,7 +37,8 @@
 
 // esp_eth_phy_new_generic() exists from ESP-IDF 5.4
 #if defined(CONFIG_IDF_TARGET_ESP32P4)
-#if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(5, 4, 0) && __has_include(<esp_eth.h>)
+#if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(5, 4, 0) && defined(CONFIG_ETH_USE_ESP32_EMAC) && \
+    __has_include(<esp_eth.h>) && __has_include(<nvs_flash.h>)
 #define M5UTILITY_NET_HAS_ETHERNET 1
 #endif
 #endif
@@ -52,11 +55,39 @@
 #define M5UTILITY_NET_HAS_NTP 0
 #endif
 
+#if M5UTILITY_NET_HAS_WIFI || M5UTILITY_NET_HAS_ETHERNET
+#include <esp_err.h>
+#endif
+
 namespace m5 {
 namespace utility {
 namespace net {
 //! @cond INTERNAL
 namespace detail {
+
+template <typename Predicate>
+bool wait_until(Predicate predicate, const uint32_t timeout_ms)
+{
+    const auto start_at = m5::utility::millis();
+    while (!predicate()) {
+        if (m5::utility::hasElapsed(start_at, timeout_ms)) {
+            return false;
+        }
+        m5::utility::delay(20);
+    }
+    return true;
+}
+
+#if M5UTILITY_NET_HAS_WIFI || M5UTILITY_NET_HAS_ETHERNET
+inline bool succeeded(const esp_err_t err, const char* what)
+{
+    if (err != ESP_OK) {
+        M5_LIB_LOGE("%s: %s", what, esp_err_to_name(err));
+        return false;
+    }
+    return true;
+}
+#endif
 
 // net.cpp
 bool initialize_stack();  // NVS, esp_netif and the default event loop

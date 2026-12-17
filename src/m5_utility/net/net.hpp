@@ -12,13 +12,18 @@
   implementation: a real application should use esp_wifi / esp_eth directly, in the way that fits it.
 
   @note M5Utility.h does not include this header.
-  @note Include <M5Unified.h> BEFORE this header to use begin(const config_t&), which looks up the board.
+  @note On ESP32-P4 (Tab5, CoreP4X), include <M5Unified.h> BEFORE this header to use begin(const config_t&), which
+  looks up the board. The others do not need M5Unified.
 */
 #ifndef M5_UTILITY_NET_NET_HPP
 #define M5_UTILITY_NET_NET_HPP
 
 #include <cstddef>
 #include <cstdint>
+
+#if defined(ESP_PLATFORM)
+#include <sdkconfig.h>
+#endif
 
 namespace m5 {
 namespace utility {
@@ -79,7 +84,7 @@ struct config_t {
 /*!
   @struct board_config_t
   @brief What begin() has to know about the board
-  @note boardConfig() fills this in. Without M5Unified, fill it in by hand
+  @note boardConfig() or boardConfigCoreP4X() fills this in. The initial values are for a chip with Wi-Fi
  */
 struct board_config_t {
     bool has_wifi{true};                         //!< False not to try Wi-Fi
@@ -114,40 +119,48 @@ bool ip(char* buf, const size_t len);
 //! @brief How many stations are connected to the access point (0 in the other modes)
 uint8_t clients();
 
-#if defined(__M5UNIFIED_HPP__)
-//! @brief Gets the settings of the board that M5Unified has detected (call M5.begin() first)
+/*!
+  @brief The settings of CoreP4X, for a build without M5Unified
+  @note Only wired Ethernet, because Wi-Fi needs an add-on board. With that, set has_wifi to true:
+  @code
+  auto board     = net::boardConfig();  // Or boardConfigCoreP4X()
+  board.has_wifi = true;
+  net::begin(cfg, board);
+  @endcode
+  On ESP-IDF, the SDIO pins of the add-on board have to be set in sdkconfig as well
+ */
+board_config_t boardConfigCoreP4X();
+
+// Only ESP32-P4 depends on the board
+#if defined(__M5UNIFIED_HPP__) || !defined(CONFIG_IDF_TARGET_ESP32P4)
+/*!
+  @brief Gets the settings of the board
+  @note On ESP32-P4 this needs M5Unified, which detects the board: include <M5Unified.h> BEFORE this header, and call
+  M5.begin() first. Does not exist otherwise
+ */
 inline board_config_t boardConfig()
 {
-    board_config_t board{};
 #if defined(CONFIG_IDF_TARGET_ESP32P4)
+    board_config_t board{};
     switch (M5.getBoard()) {
         case m5::board_t::board_M5Tab5:
         case m5::board_t::board_M5Tab5X:
             // M5.begin() (Arduino) or the ESP-Hosted preset (ESP-IDF) has set the SDIO pins
             break;
-        case m5::board_t::board_M5CoreP4X: {
-            constexpr int8_t sdio[7]{43, 44, 45, 46, 47, 48, 42};
-            constexpr int8_t rmii[7]{32, 33, 41, 35, 28, 29, 30};
-            for (int i = 0; i < 7; ++i) {
-                board.sdio[i]     = sdio[i];
-                board.eth_rmii[i] = rmii[i];
-            }
-            board.has_ethernet = true;
-            board.eth_mdc      = 31;
-            board.eth_mdio     = 36;
-            board.eth_reset    = 52;
-        } break;
+        case m5::board_t::board_M5CoreP4X:
+            return boardConfigCoreP4X();
         default:
             // ESP32-P4 has no radio, and where the companion chip is (if any) is not known
             board.has_wifi = false;
             break;
     }
-#endif
     return board;
+#else
+    return board_config_t{};
+#endif
 }
 
-//! @brief Connect with the settings of the board that M5Unified has detected. @sa begin(const config_t&, const
-//! board_config_t&)
+//! @brief Connect with the settings of boardConfig(). @sa begin(const config_t&, const board_config_t&)
 inline bool begin(const config_t& cfg)
 {
     return begin(cfg, boardConfig());
