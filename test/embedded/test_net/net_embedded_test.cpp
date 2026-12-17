@@ -564,6 +564,32 @@ TEST(Ethernet, Connected)
     EXPECT_LE(heap, last + 512);
 }
 
+TEST(Ethernet, PrefersIpv6)
+{
+    if (std::string(M5UTILITY_TEST_LAN_CABLE) != "1" || !has_ipv6_network()) {
+        GTEST_SKIP() << "M5UTILITY_TEST_LAN_CABLE or M5UTILITY_TEST_IPV6 is not 1";
+    }
+    net::config_t cfg{};
+    cfg.prefer_ipv6 = true;
+    for (int i = 0; i < 2; ++i) {
+        const auto start_at = m5::utility::millis();
+        EXPECT_TRUE(net::begin(cfg)) << i;
+        M5_LOGI("Ethernet with IPv6: %lu ms", static_cast<unsigned long>(m5::utility::elapsedSince(start_at)));
+        EXPECT_EQ(net::mode(), Mode::Ethernet) << i;
+        EXPECT_TRUE(is_ipv6(own_ip())) << i;
+        const std::string ipv4 = own_ip(net::Family::IPv4);
+        EXPECT_FALSE(ipv4.empty()) << i;
+        EXPECT_FALSE(is_ipv6(ipv4)) << i;
+
+        // Nothing of it is left for the next connection
+        EXPECT_TRUE(net::begin(net::config_t{})) << i;
+        EXPECT_FALSE(is_ipv6(own_ip())) << i;
+        net::end();
+        expect_not_connected();
+        EXPECT_EQ(own_ip(net::Family::IPv6), "") << i;
+    }
+}
+
 TEST(Ethernet, ReachesInternet)
 {
     if (std::string(M5UTILITY_TEST_LAN_CABLE) != "1") {

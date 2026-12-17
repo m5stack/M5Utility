@@ -21,6 +21,8 @@
 namespace {
 
 using m5::utility::net::board_config_t;
+using m5::utility::net::detail::receive_ipv6;
+using m5::utility::net::detail::start_ipv6;
 using m5::utility::net::detail::succeeded;
 using m5::utility::net::detail::wait_until;
 
@@ -54,6 +56,8 @@ void on_event(void*, esp_event_base_t base, int32_t id, void* data)
             if (event && event->esp_netif == eth_netif) {
                 addresses.setIpv4(id == IP_EVENT_ETH_GOT_IP ? event->ip_info.ip.addr : 0);
             }
+        } else if (id == IP_EVENT_GOT_IP6) {
+            receive_ipv6(addresses, eth_netif, data);
         }
         return;
     }
@@ -62,6 +66,7 @@ void on_event(void*, esp_event_base_t base, int32_t id, void* data)
     }
     if (id == ETHERNET_EVENT_CONNECTED) {
         link_up = true;
+        start_ipv6(eth_netif);
     } else if (id == ETHERNET_EVENT_DISCONNECTED || id == ETHERNET_EVENT_STOP) {
         link_up = false;
         addresses.clear();
@@ -111,6 +116,14 @@ bool install_driver(const board_config_t& board)
         M5_LIB_LOGE("Ethernet: is the PHY powered? (M5.begin() does that on CoreP4X)");
         return false;
     }
+#if M5UTILITY_NET_HAS_IPV6 && ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(5, 5, 0)
+    // The MAC drops the multicasts that nobody has asked for, and nobody asks for the one of the router advertisements
+    // (ff02::1): lwIP takes it for granted. Until ESP-IDF 5.4 all of them were received
+    bool on{true};
+    if (!succeeded(esp_eth_ioctl(driver, ETH_CMD_S_ALL_MULTICAST, &on), "ETH_CMD_S_ALL_MULTICAST")) {
+        return false;
+    }
+#endif
     return true;
 }
 
