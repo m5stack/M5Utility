@@ -114,7 +114,29 @@ struct driver_t {
 };
 Mode try_in_order(const config_t& cfg, const board_config_t& board, const driver_t& driver);
 
+// address.cpp
 bool format_ip(char* buf, const size_t len, const uint32_t addr);  // addr is in network byte order
+
+struct ipv6_t {
+    uint8_t bytes[16];  // Network byte order
+};
+enum class Ipv6Kind : uint8_t { None, UniqueLocal, Global };  // Link-local and all the others are None
+Ipv6Kind ipv6_kind(const ipv6_t& address);
+bool format_ipv6(char* buf, const size_t len, const ipv6_t& address);  // As in RFC 5952
+
+// What has arrived since the link is up
+struct progress_t {
+    bool ipv4;
+    Ipv6Kind ipv6;
+    bool dns;                // Any DNS server is known
+    uint32_t since_ipv4_ms;  // Valid if there is an IPv4 address
+    uint32_t since_ipv6_ms;  // Valid if there is an IPv6 address
+};
+constexpr uint32_t FAMILY_WAIT_MS{5000};  // How long one family waits for the other. DHCP can take 3.5 seconds
+// Is that enough to call it connected? can_ipv4 and can_ipv6 are false if such an address never comes in this build
+bool is_complete(const progress_t& p, const bool prefer_ipv6, const bool can_ipv4, const bool can_ipv6);
+// Which family to try first. Returns how many of them there are
+size_t family_order(Family (&families)[2], const bool prefer_ipv6, const bool has_ipv4, const bool has_ipv6);
 
 // wifi.cpp
 bool start_station(const config_t& cfg, const board_config_t& board);

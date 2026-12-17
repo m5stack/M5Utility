@@ -13,7 +13,6 @@
 
 #include <atomic>
 #include <cctype>
-#include <cstdio>
 #include <cstring>
 
 #if M5UTILITY_NET_HAS_WIFI || M5UTILITY_NET_HAS_ETHERNET
@@ -166,21 +165,6 @@ Mode try_in_order(const config_t& cfg, const board_config_t& board, const driver
         driver.stop_wifi();
     }
     return Mode::None;
-}
-
-bool format_ip(char* buf, const size_t len, const uint32_t addr)
-{
-    if (!buf || len == 0) {
-        return false;
-    }
-    uint8_t b[4]{};
-    std::memcpy(b, &addr, sizeof(b));
-    const int written = std::snprintf(buf, len, "%u.%u.%u.%u", b[0], b[1], b[2], b[3]);
-    if (written < 0 || static_cast<size_t>(written) >= len) {
-        buf[0] = '\0';
-        return false;
-    }
-    return true;
 }
 
 bool initialize_stack()

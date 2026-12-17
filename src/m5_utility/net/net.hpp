@@ -71,6 +71,15 @@ enum class Mode : uint8_t {
     AccessPoint,  //!< Wi-Fi access point
 };
 
+//! @brief The kind of an address
+enum class Family : uint8_t {
+    Any,   //!< The preferred one if there is one, or else the other
+    IPv4,  //!< Only IPv4
+    IPv6,  //!< Only IPv6
+};
+
+constexpr size_t IP_LENGTH{46};  //!< Enough for any address as a string, including the terminator
+
 /*!
   @struct config_t
   @brief What begin() tries, in the order of wired Ethernet, station and access point
@@ -80,6 +89,7 @@ struct config_t {
     uint32_t ethernet_link_timeout_ms{3000};  //!< How long to wait for the link (is a cable connected?)
     uint32_t ethernet_ip_timeout_ms{10000};   //!< How long to wait for an address after the link is up
     uint32_t station_timeout_ms{20000};       //!< How long to wait for the station to connect and get an address
+    bool prefer_ipv6{};  //!< Use IPv6 if the network has both. Waits for an IPv6 address for up to 5 seconds then
 
     ///@name Set by useStation() and useAccessPoint()
     ///@note The strings have room for one more character than is valid, so that a too long one can be detected

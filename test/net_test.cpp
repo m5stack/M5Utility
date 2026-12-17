@@ -16,13 +16,23 @@
 
 using m5::utility::net::board_config_t;
 using m5::utility::net::config_t;
+using m5::utility::net::Family;
+using m5::utility::net::IP_LENGTH;
 using m5::utility::net::Mode;
 using m5::utility::net::detail::build_ntp_request;
 using m5::utility::net::detail::driver_t;
+using m5::utility::net::detail::family_order;
+using m5::utility::net::detail::FAMILY_WAIT_MS;
 using m5::utility::net::detail::format_ip;
+using m5::utility::net::detail::format_ipv6;
+using m5::utility::net::detail::ipv6_kind;
+using m5::utility::net::detail::ipv6_t;
+using m5::utility::net::detail::Ipv6Kind;
+using m5::utility::net::detail::is_complete;
 using m5::utility::net::detail::is_valid_config;
 using m5::utility::net::detail::NTP_PACKET_SIZE;
 using m5::utility::net::detail::parse_ntp_reply;
+using m5::utility::net::detail::progress_t;
 using m5::utility::net::detail::try_in_order;
 
 namespace {
@@ -279,6 +289,150 @@ TEST(NetIp, Format)
     EXPECT_STREQ(buf, "");
     EXPECT_FALSE(format_ip(nullptr, 16, address(192, 168, 4, 1)));
     EXPECT_FALSE(format_ip(buf, 0, address(192, 168, 4, 1)));
+}
+
+namespace {
+
+ipv6_t make_ipv6(const uint16_t g0, const uint16_t g1, const uint16_t g2, const uint16_t g3, const uint16_t g4,
+                 const uint16_t g5, const uint16_t g6, const uint16_t g7)
+{
+    const uint16_t groups[8]{g0, g1, g2, g3, g4, g5, g6, g7};
+    ipv6_t address{};
+    for (size_t i = 0; i < 8; ++i) {
+        address.bytes[i * 2]     = static_cast<uint8_t>(groups[i] >> 8);
+        address.bytes[i * 2 + 1] = static_cast<uint8_t>(groups[i] & 0xFF);
+    }
+    return address;
+}
+
+std::string to_string(const ipv6_t& address)
+{
+    char buf[IP_LENGTH]{};
+    EXPECT_TRUE(format_ipv6(buf, sizeof(buf), address));
+    return buf;
+}
+
+// What has arrived, and how long ago
+progress_t progress(const bool ipv4, const Ipv6Kind ipv6, const bool dns, const uint32_t elapsed_ms)
+{
+    progress_t p{};
+    p.ipv4          = ipv4;
+    p.ipv6          = ipv6;
+    p.dns           = dns;
+    p.since_ipv4_ms = ipv4 ? elapsed_ms : 0;
+    p.since_ipv6_ms = ipv6 != Ipv6Kind::None ? elapsed_ms : 0;
+    return p;
+}
+
+}  // namespace
+
+TEST(NetIpv6, Format)
+{
+    // The examples of RFC 5952: lower case, no leading zeros, the longest run of zeros becomes "::"
+    EXPECT_EQ(to_string(make_ipv6(0x2001, 0xdb8, 0, 0, 0, 0, 0, 0x1234)), "2001:db8::1234");
+    EXPECT_EQ(to_string(make_ipv6(0, 0, 0, 0, 0, 0, 0, 0)), "::");
+    EXPECT_EQ(to_string(make_ipv6(0, 0, 0, 0, 0, 0, 0, 1)), "::1");
+    EXPECT_EQ(to_string(make_ipv6(0x2001, 0, 0, 0, 0, 0, 0, 0)), "2001::");
+    EXPECT_EQ(to_string(make_ipv6(0xfe80, 0, 0, 0, 0, 0, 0, 1)), "fe80::1");
+    EXPECT_EQ(to_string(make_ipv6(0x2001, 0xdb8, 0, 1, 1, 1, 1, 1)), "2001:db8:0:1:1:1:1:1") << "a single zero stays";
+    EXPECT_EQ(to_string(make_ipv6(0x2001, 0xdb8, 0, 0, 1, 0, 0, 1)), "2001:db8::1:0:0:1") << "the first of the same";
+    EXPECT_EQ(to_string(make_ipv6(0x2001, 0, 0, 1, 0, 0, 0, 1)), "2001:0:0:1::1") << "the longest";
+    EXPECT_EQ(to_string(make_ipv6(0x2001, 0xDB8, 0xABCD, 0xEF01, 0x10, 0x200, 0x3000, 0xF)),
+              "2001:db8:abcd:ef01:10:200:3000:f");
+    EXPECT_EQ(to_string(make_ipv6(0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF)),
+              "ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff");
+}
+
+TEST(NetIpv6, FormatBuffer)
+{
+    const ipv6_t longest = make_ipv6(0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF, 0xFFFF);
+    char buf[IP_LENGTH]{};
+    EXPECT_TRUE(format_ipv6(buf, 40, longest));
+    EXPECT_EQ(std::strlen(buf), 39U);
+    EXPECT_FALSE(format_ipv6(buf, 39, longest));
+    EXPECT_STREQ(buf, "") << "not a part of the address";
+    EXPECT_FALSE(format_ipv6(nullptr, sizeof(buf), longest));
+    EXPECT_FALSE(format_ipv6(buf, 0, longest));
+}
+
+TEST(NetIpv6, Kind)
+{
+    EXPECT_EQ(ipv6_kind(make_ipv6(0x2001, 0xdb8, 0, 0, 0, 0, 0, 1)), Ipv6Kind::Global);
+    EXPECT_EQ(ipv6_kind(make_ipv6(0x2000, 0, 0, 0, 0, 0, 0, 0)), Ipv6Kind::Global);
+    EXPECT_EQ(ipv6_kind(make_ipv6(0x3fff, 0, 0, 0, 0, 0, 0, 1)), Ipv6Kind::Global);
+    EXPECT_EQ(ipv6_kind(make_ipv6(0xfd00, 0, 0, 0, 0, 0, 0, 1)), Ipv6Kind::UniqueLocal);
+    EXPECT_EQ(ipv6_kind(make_ipv6(0xfc00, 0, 0, 0, 0, 0, 0, 1)), Ipv6Kind::UniqueLocal);
+
+    EXPECT_EQ(ipv6_kind(make_ipv6(0xfe80, 0, 0, 0, 0, 0, 0, 1)), Ipv6Kind::None) << "link-local";
+    EXPECT_EQ(ipv6_kind(make_ipv6(0, 0, 0, 0, 0, 0, 0, 1)), Ipv6Kind::None) << "loopback";
+    EXPECT_EQ(ipv6_kind(make_ipv6(0, 0, 0, 0, 0, 0, 0, 0)), Ipv6Kind::None) << "unspecified";
+    EXPECT_EQ(ipv6_kind(make_ipv6(0xff02, 0, 0, 0, 0, 0, 0, 1)), Ipv6Kind::None) << "multicast";
+    EXPECT_EQ(ipv6_kind(make_ipv6(0x4000, 0, 0, 0, 0, 0, 0, 1)), Ipv6Kind::None) << "not assigned";
+    EXPECT_EQ(ipv6_kind(make_ipv6(0, 0, 0, 0, 0, 0xffff, 0xc000, 0x201)), Ipv6Kind::None) << "IPv4-mapped";
+}
+
+TEST(NetComplete, PrefersIpv4)
+{
+    auto complete = [](const progress_t& p) { return is_complete(p, false, true, true); };
+
+    EXPECT_FALSE(complete(progress(false, Ipv6Kind::None, false, 0)));
+    EXPECT_FALSE(complete(progress(false, Ipv6Kind::None, true, 60000))) << "a DNS server alone is not an address";
+    EXPECT_TRUE(complete(progress(true, Ipv6Kind::None, false, 0))) << "as fast as without IPv6";
+    EXPECT_TRUE(complete(progress(true, Ipv6Kind::Global, false, 0)));
+
+    EXPECT_FALSE(complete(progress(false, Ipv6Kind::Global, true, FAMILY_WAIT_MS - 1))) << "IPv4 may be slower";
+    EXPECT_TRUE(complete(progress(false, Ipv6Kind::Global, true, FAMILY_WAIT_MS)));
+    EXPECT_TRUE(complete(progress(false, Ipv6Kind::Global, false, FAMILY_WAIT_MS)));
+    EXPECT_FALSE(complete(progress(false, Ipv6Kind::UniqueLocal, true, 60000))) << "may lead nowhere";
+}
+
+TEST(NetComplete, PrefersIpv6)
+{
+    auto complete = [](const progress_t& p) { return is_complete(p, true, true, true); };
+
+    EXPECT_FALSE(complete(progress(false, Ipv6Kind::None, true, 60000)));
+    EXPECT_FALSE(complete(progress(true, Ipv6Kind::None, true, FAMILY_WAIT_MS - 1))) << "IPv6 may be slower";
+    EXPECT_TRUE(complete(progress(true, Ipv6Kind::None, true, FAMILY_WAIT_MS)));
+    EXPECT_TRUE(complete(progress(true, Ipv6Kind::UniqueLocal, false, 0)));
+    EXPECT_TRUE(complete(progress(true, Ipv6Kind::Global, false, 0)));
+
+    for (auto&& kind : {Ipv6Kind::UniqueLocal, Ipv6Kind::Global}) {
+        EXPECT_TRUE(complete(progress(false, kind, true, 0)));
+        EXPECT_FALSE(complete(progress(false, kind, false, FAMILY_WAIT_MS - 1))) << "names cannot be resolved yet";
+        EXPECT_TRUE(complete(progress(false, kind, false, FAMILY_WAIT_MS)));
+    }
+}
+
+TEST(NetComplete, OnlyOneFamilyIsPossible)
+{
+    // IPv6 never comes, so there is nothing to wait for
+    EXPECT_TRUE(is_complete(progress(true, Ipv6Kind::None, true, 0), true, true, false));
+    // IPv4 never comes, whatever is preferred
+    EXPECT_TRUE(is_complete(progress(false, Ipv6Kind::Global, true, 0), false, false, true));
+    EXPECT_TRUE(is_complete(progress(false, Ipv6Kind::UniqueLocal, true, 0), false, false, true));
+    EXPECT_FALSE(is_complete(progress(false, Ipv6Kind::UniqueLocal, false, FAMILY_WAIT_MS - 1), false, false, true));
+    EXPECT_TRUE(is_complete(progress(false, Ipv6Kind::UniqueLocal, false, FAMILY_WAIT_MS), false, false, true));
+}
+
+TEST(NetFamilyOrder, All)
+{
+    auto order = [](const bool prefer_ipv6, const bool has_ipv4, const bool has_ipv6) {
+        Family families[2]{Family::Any, Family::Any};
+        const size_t count = family_order(families, prefer_ipv6, has_ipv4, has_ipv6);
+        std::string result{};
+        for (size_t i = 0; i < count; ++i) {
+            result += families[i] == Family::IPv4 ? '4' : families[i] == Family::IPv6 ? '6' : '?';
+        }
+        return result;
+    };
+    EXPECT_EQ(order(false, false, false), "");
+    EXPECT_EQ(order(false, true, false), "4");
+    EXPECT_EQ(order(false, false, true), "6");
+    EXPECT_EQ(order(false, true, true), "46");
+    EXPECT_EQ(order(true, false, false), "");
+    EXPECT_EQ(order(true, true, false), "4");
+    EXPECT_EQ(order(true, false, true), "6");
+    EXPECT_EQ(order(true, true, true), "64");
 }
 
 namespace {
