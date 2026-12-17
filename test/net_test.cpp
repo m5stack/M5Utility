@@ -20,7 +20,9 @@ using m5::utility::net::Family;
 using m5::utility::net::IP_LENGTH;
 using m5::utility::net::Mode;
 using m5::utility::net::detail::AddressState;
+using m5::utility::net::detail::arrange_dns;
 using m5::utility::net::detail::build_ntp_request;
+using m5::utility::net::detail::dns_server_t;
 using m5::utility::net::detail::driver_t;
 using m5::utility::net::detail::family_order;
 using m5::utility::net::detail::FAMILY_WAIT_MS;
@@ -36,6 +38,7 @@ using m5::utility::net::detail::parse_ntp_reply;
 using m5::utility::net::detail::progress_t;
 using m5::utility::net::detail::try_in_order;
 using m5::utility::net::detail::wait_for_address;
+using m5::utility::net::detail::wants_dhcp6;
 
 namespace {
 
@@ -425,6 +428,7 @@ TEST(NetComplete, OnlyOneFamilyIsPossible)
 namespace {
 
 constexpr uint32_t ADDRESS_WAIT_MS{30};
+constexpr uint32_t ADDRESS_DELAY_MS{ADDRESS_WAIT_MS + 5};  // delay() can be a little shorter on hardware
 
 // The address as a string, empty if there is none
 std::string get(const AddressState& state, const Family family, const bool prefer_ipv6 = false)
@@ -529,13 +533,13 @@ TEST(NetAddress, Progress)
     EXPECT_FALSE(state.progress(false).dns);
 
     state.setIpv4(ipv4);
-    m5::utility::delay(ADDRESS_WAIT_MS);
+    m5::utility::delay(ADDRESS_DELAY_MS);
     state.addIpv6(global);
     EXPECT_GE(state.progress(false).since_ipv4_ms, ADDRESS_WAIT_MS);
     EXPECT_LT(state.progress(false).since_ipv6_ms, ADDRESS_WAIT_MS);
 
     // The same address once more (DHCP renewal, router advertisement) does not start the time again
-    m5::utility::delay(ADDRESS_WAIT_MS);
+    m5::utility::delay(ADDRESS_DELAY_MS);
     state.setIpv4(ipv4);
     state.addIpv6(global);
     EXPECT_GE(state.progress(false).since_ipv4_ms, ADDRESS_WAIT_MS * 2);
@@ -548,7 +552,7 @@ TEST(NetAddress, Clear)
     state.setIpv4(make_ipv4(192, 168, 1, 10));
     state.addIpv6(make_ipv6(0x2001, 0xdb8, 0, 0, 0, 0, 0, 1));
     state.addIpv6(make_ipv6(0xfd00, 0, 0, 0, 0, 0, 0, 1));
-    m5::utility::delay(ADDRESS_WAIT_MS);
+    m5::utility::delay(ADDRESS_DELAY_MS);
     state.clear();
     EXPECT_FALSE(state.any());
     EXPECT_EQ(get(state, Family::Any), "");
@@ -573,6 +577,131 @@ TEST(NetAddress, WaitTimesOut)
     start_at = m5::utility::millis();
     EXPECT_TRUE(wait_for_address(state, false, ADDRESS_WAIT_MS));
     EXPECT_GE(m5::utility::elapsedSince(start_at), ADDRESS_WAIT_MS);
+}
+
+TEST(NetAddress, WaitAsksForDnsOnce)
+{
+    static int calls{};
+    calls            = 0;
+    const auto count = []() { ++calls; };
+
+    AddressState state{};
+    EXPECT_FALSE(wait_for_address(state, true, ADDRESS_WAIT_MS * 3, count));
+    EXPECT_EQ(calls, 0) << "there is no address to ask with";
+
+    state.addIpv6(make_ipv6(0xfd00, 0, 0, 0, 0, 0, 0, 1));
+    EXPECT_TRUE(wait_for_address(state, true, ADDRESS_WAIT_MS * 3, count));
+    EXPECT_EQ(calls, 1);
+
+    state.setIpv4(make_ipv4(192, 168, 1, 10));
+    EXPECT_TRUE(wait_for_address(state, true, ADDRESS_WAIT_MS * 3, count));
+    EXPECT_EQ(calls, 1) << "IPv4 brings its own DNS server";
+}
+
+TEST(NetAddress, WantsDhcp6)
+{
+    constexpr uint32_t half{FAMILY_WAIT_MS / 2};
+    for (auto&& kind : {Ipv6Kind::UniqueLocal, Ipv6Kind::Global}) {
+        EXPECT_TRUE(wants_dhcp6(progress(false, kind, false, 0), true, true));
+        EXPECT_TRUE(wants_dhcp6(progress(false, kind, false, 0), false, false));
+        EXPECT_FALSE(wants_dhcp6(progress(false, kind, false, half - 1), false, true)) << "IPv4 is on its way";
+        EXPECT_TRUE(wants_dhcp6(progress(false, kind, false, half), false, true));
+        for (auto&& prefer : {false, true}) {
+            EXPECT_FALSE(wants_dhcp6(progress(false, kind, true, half), prefer, true)) << "there is a server";
+            EXPECT_FALSE(wants_dhcp6(progress(true, kind, false, half), prefer, true)) << "it would be overwritten";
+        }
+    }
+    EXPECT_FALSE(wants_dhcp6(progress(false, Ipv6Kind::None, false, half), true, true));
+}
+
+namespace {
+
+// A server is a letter: A to C came with the IPv4 address, U is an IPv4 one of the user, X to Z are IPv6, - is empty
+dns_server_t make_server(const char c)
+{
+    dns_server_t server{};
+    if (c == '-') {
+        return server;
+    }
+    server.family   = c >= 'X' ? Family::IPv6 : Family::IPv4;
+    server.words[0] = static_cast<uint32_t>(c);
+    if (c >= 'X') {
+        server.words[3] = 1;
+        server.zone     = static_cast<uint8_t>(c - 'W');
+    }
+    return server;
+}
+
+constexpr size_t TABLE_MAX{4};
+
+// The table afterwards, with a '*' if it is said to have changed
+std::string arrange(const bool prefer_ipv6, const std::string& before, const std::string& learned)
+{
+    dns_server_t table[TABLE_MAX]{}, known[TABLE_MAX]{};
+    for (size_t i = 0; i < before.size(); ++i) {
+        table[i] = make_server(before[i]);
+    }
+    for (size_t i = 0; i < learned.size(); ++i) {
+        known[i] = make_server(learned[i]);
+    }
+    const bool changed = arrange_dns(table, before.size(), known, learned.size(), prefer_ipv6);
+
+    std::string after{};
+    for (size_t i = 0; i < before.size(); ++i) {
+        const char c                = table[i].family == Family::Any ? '-' : static_cast<char>(table[i].words[0]);
+        const dns_server_t expected = make_server(c);
+        EXPECT_EQ(table[i].family, expected.family);
+        EXPECT_EQ(table[i].zone, expected.zone) << "the zone belongs to the server";
+        EXPECT_EQ(table[i].words[3], expected.words[3]);
+        after += c;
+    }
+    EXPECT_EQ(changed, after != before) << before << " " << after;
+    return changed ? after + '*' : after;
+}
+
+}  // namespace
+
+TEST(NetDns, ArrangePrefersIpv4)
+{
+    EXPECT_EQ(arrange(false, "A--", "A"), "A--");
+    EXPECT_EQ(arrange(false, "X--", "A"), "AX-*");
+    EXPECT_EQ(arrange(false, "XY-", "A"), "AXY*");
+    EXPECT_EQ(arrange(false, "XYA", "A"), "AXY*");
+    EXPECT_EQ(arrange(false, "AXY", "A"), "AXY");
+    EXPECT_EQ(arrange(false, "X", "A"), "A*") << "room for only one";
+    EXPECT_EQ(arrange(false, "XYZ", "A"), "AXY*");
+    // The router gave two of them
+    EXPECT_EQ(arrange(false, "XB-", "AB"), "ABX*");
+    EXPECT_EQ(arrange(false, "XY-", "AB"), "ABX*");
+    EXPECT_EQ(arrange(false, "AB-", "AB"), "AB-");
+    EXPECT_EQ(arrange(false, "XY-", "ABC"), "ABX*") << "one of the others stays";
+    // The next router advertisement writes from the first place again, over what has been arranged
+    EXPECT_EQ(arrange(false, "XX-", "A"), "AX-*");
+    EXPECT_EQ(arrange(false, "XYY", "A"), "AXY*");
+}
+
+TEST(NetDns, ArrangePrefersIpv6)
+{
+    EXPECT_EQ(arrange(true, "XY-", "A"), "XYA*");
+    EXPECT_EQ(arrange(true, "X--", "A"), "XA-*");
+    EXPECT_EQ(arrange(true, "AX-", "A"), "XA-*");
+    EXPECT_EQ(arrange(true, "XA-", "A"), "XA-");
+    EXPECT_EQ(arrange(true, "A--", "A"), "A--");
+    EXPECT_EQ(arrange(true, "XYZ", "A"), "XYA*") << "one of the others stays";
+    EXPECT_EQ(arrange(true, "X", "A"), "X") << "room for only one";
+    EXPECT_EQ(arrange(true, "XB-", "AB"), "XAB*");
+}
+
+TEST(NetDns, ArrangeLeavesTheUserAlone)
+{
+    for (auto&& prefer : {false, true}) {
+        EXPECT_EQ(arrange(prefer, "U--", "A"), "U--");
+        EXPECT_EQ(arrange(prefer, "UX-", "A"), "UX-");
+        EXPECT_EQ(arrange(prefer, "XU-", "A"), "XU-");
+        EXPECT_EQ(arrange(prefer, "X--", ""), "X--") << "nothing is known of IPv4";
+        EXPECT_EQ(arrange(prefer, "U--", ""), "U--");
+        EXPECT_EQ(arrange(prefer, "---", "A"), "---") << "cleared";
+    }
 }
 
 TEST(NetFamilyOrder, All)

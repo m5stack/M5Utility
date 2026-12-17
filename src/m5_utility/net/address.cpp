@@ -241,12 +241,28 @@ progress_t AddressState::progress(const bool dns) const
     return p;
 }
 
-bool wait_for_address(const AddressState& state, const bool prefer_ipv6, const uint32_t timeout_ms)
+bool wants_dhcp6(const progress_t& p, const bool prefer_ipv6, const bool can_ipv4)
 {
+    if (p.ipv4 || p.ipv6 == Ipv6Kind::None || p.dns) {
+        return false;
+    }
+    return prefer_ipv6 || !can_ipv4 || p.since_ipv6_ms >= FAMILY_WAIT_MS / 2;
+}
+
+bool wait_for_address(const AddressState& state, const bool prefer_ipv6, const uint32_t timeout_ms,
+                      void (*request_dns)())
+{
+    constexpr bool can_ipv4{M5UTILITY_NET_HAS_IPV4 != 0};
+    constexpr bool can_ipv6{M5UTILITY_NET_HAS_IPV6 != 0};
+    bool requested{};
     return wait_until(
-               [&state, prefer_ipv6]() {
-                   return is_complete(state.progress(has_dns()), prefer_ipv6, M5UTILITY_NET_HAS_IPV4 != 0,
-                                      M5UTILITY_NET_HAS_IPV6 != 0);
+               [&]() {
+                   const progress_t p = state.progress(has_dns());
+                   if (request_dns && !requested && wants_dhcp6(p, prefer_ipv6, can_ipv4)) {
+                       requested = true;
+                       request_dns();
+                   }
+                   return is_complete(p, prefer_ipv6, can_ipv4, can_ipv6);
                },
                timeout_ms) ||
            state.any();
@@ -262,6 +278,22 @@ void start_ipv6(esp_netif_t* netif)
 #else
     (void)netif;
 #endif
+}
+
+void receive_ipv4(AddressState& state, const uint32_t address)
+{
+    // begin() can return as soon as the address is there, so this comes first
+    stop_dhcp6();
+    remember_ipv4_dns();
+    state.setIpv4(address);
+}
+
+void lose_addresses(AddressState& state)
+{
+    if (state.any()) {
+        forget_dns();
+    }
+    state.clear();
 }
 
 void receive_ipv6(AddressState& state, const esp_netif_t* netif, const void* event_data)

@@ -104,6 +104,11 @@ board_config_t boardConfigCoreP4X()
 
 namespace detail {
 
+bool prefers_ipv6()
+{
+    return prefer_ipv6;
+}
+
 bool is_valid_config(const config_t& cfg)
 {
     if (cfg.use_station) {
@@ -220,6 +225,13 @@ bool begin(const config_t& cfg, const board_config_t& board)
     if (current_mode == Mode::None) {
         M5_LIB_LOGE("Failed to connect");
         return false;
+    }
+    if (current_mode != Mode::AccessPoint) {
+        detail::keep_dns_order(cfg.prefer_ipv6);
+        char ipv4[IP_LENGTH]{};
+        if (!ip(ipv4, sizeof(ipv4), Family::IPv4) && !detail::has_dns()) {
+            M5_LIB_LOGW("No DNS server: names cannot be resolved (CONFIG_LWIP_IPV6_RDNSS_MAX_DNS_SERVERS?)");
+        }
     }
     return true;
 }

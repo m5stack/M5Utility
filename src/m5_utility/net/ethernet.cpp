@@ -21,6 +21,8 @@
 namespace {
 
 using m5::utility::net::board_config_t;
+using m5::utility::net::detail::lose_addresses;
+using m5::utility::net::detail::receive_ipv4;
 using m5::utility::net::detail::receive_ipv6;
 using m5::utility::net::detail::start_ipv6;
 using m5::utility::net::detail::succeeded;
@@ -54,7 +56,11 @@ void on_event(void*, esp_event_base_t base, int32_t id, void* data)
         if (id == IP_EVENT_ETH_GOT_IP || id == IP_EVENT_ETH_LOST_IP) {
             const auto* event = static_cast<const ip_event_got_ip_t*>(data);
             if (event && event->esp_netif == eth_netif) {
-                addresses.setIpv4(id == IP_EVENT_ETH_GOT_IP ? event->ip_info.ip.addr : 0);
+                if (id == IP_EVENT_ETH_GOT_IP) {
+                    receive_ipv4(addresses, event->ip_info.ip.addr);
+                } else {
+                    addresses.setIpv4(0);
+                }
             }
         } else if (id == IP_EVENT_GOT_IP6) {
             receive_ipv6(addresses, eth_netif, data);
@@ -69,7 +75,7 @@ void on_event(void*, esp_event_base_t base, int32_t id, void* data)
         start_ipv6(eth_netif);
     } else if (id == ETHERNET_EVENT_DISCONNECTED || id == ETHERNET_EVENT_STOP) {
         link_up = false;
-        addresses.clear();
+        lose_addresses(addresses);
         if (id == ETHERNET_EVENT_STOP) {
             stopped = true;
         }
@@ -171,7 +177,7 @@ bool start_ethernet(const config_t& cfg, const board_config_t& board)
                     static_cast<unsigned long>(cfg.ethernet_link_timeout_ms));
         return false;
     }
-    if (!wait_for_address(addresses, cfg.prefer_ipv6, cfg.ethernet_ip_timeout_ms)) {
+    if (!wait_for_address(addresses, cfg.prefer_ipv6, cfg.ethernet_ip_timeout_ms, [] { start_dhcp6(eth_netif); })) {
         M5_LIB_LOGW("Ethernet: no address within %lu ms", static_cast<unsigned long>(cfg.ethernet_ip_timeout_ms));
         return false;
     }
@@ -201,6 +207,7 @@ void stop_ethernet()
         esp_eth_del_netif_glue(glue);
         glue = nullptr;
     }
+    stop_dhcp6();
     if (eth_netif) {
         esp_netif_destroy(eth_netif);
         eth_netif = nullptr;

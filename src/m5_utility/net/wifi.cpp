@@ -30,6 +30,8 @@
 
 namespace {
 
+using m5::utility::net::detail::lose_addresses;
+using m5::utility::net::detail::receive_ipv4;
 using m5::utility::net::detail::receive_ipv6;
 using m5::utility::net::detail::start_ipv6;
 using m5::utility::net::detail::succeeded;
@@ -62,7 +64,7 @@ void on_event(void*, esp_event_base_t base, int32_t id, void* data)
 {
     if (base == IP_EVENT) {
         if (id == IP_EVENT_STA_GOT_IP) {
-            addresses.setIpv4(static_cast<const ip_event_got_ip_t*>(data)->ip_info.ip.addr);
+            receive_ipv4(addresses, static_cast<const ip_event_got_ip_t*>(data)->ip_info.ip.addr);
         } else if (id == IP_EVENT_STA_LOST_IP) {
             addresses.setIpv4(0);
         } else if (id == IP_EVENT_GOT_IP6) {
@@ -72,11 +74,14 @@ void on_event(void*, esp_event_base_t base, int32_t id, void* data)
         access_point_started = true;
     } else if (id == WIFI_EVENT_STA_CONNECTED) {
         start_ipv6(wifi_netif);
-    } else if (id == WIFI_EVENT_AP_STOP || id == WIFI_EVENT_STA_STOP) {
+    } else if (id == WIFI_EVENT_AP_STOP) {
         addresses.clear();
         stopped = true;
+    } else if (id == WIFI_EVENT_STA_STOP) {
+        lose_addresses(addresses);
+        stopped = true;
     } else if (id == WIFI_EVENT_STA_START || id == WIFI_EVENT_STA_DISCONNECTED) {
-        addresses.clear();
+        lose_addresses(addresses);
         // An access point with PMF (WPA3) refuses the first attempts after a reset without disconnecting, and any
         // access point can come back later, so keep trying
         if (keep_connecting) {
@@ -195,7 +200,7 @@ bool start_station(const config_t& cfg, const board_config_t& board)
     if (!start_driver()) {
         return false;
     }
-    if (!wait_for_address(addresses, cfg.prefer_ipv6, cfg.station_timeout_ms)) {
+    if (!wait_for_address(addresses, cfg.prefer_ipv6, cfg.station_timeout_ms, []() { start_dhcp6(wifi_netif); })) {
         M5_LIB_LOGW("Station: no connection within %u ms", static_cast<unsigned>(cfg.station_timeout_ms));
         return false;
     }
@@ -246,6 +251,7 @@ void stop_wifi()
         esp_wifi_deinit();
         driver_initialized = false;
     }
+    stop_dhcp6();
     if (wifi_netif) {
         esp_netif_destroy_default_wifi(wifi_netif);
         wifi_netif = nullptr;

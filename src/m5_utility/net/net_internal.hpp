@@ -111,6 +111,7 @@ inline bool succeeded(const esp_err_t err, const char* what)
 // net.cpp
 bool initialize_stack();  // NVS, esp_netif and the default event loop
 bool is_valid_config(const config_t& cfg);
+bool prefers_ipv6();  // As in the last begin()
 
 // The transports as functions, so that the order can be tested without hardware
 struct driver_t {
@@ -172,16 +173,44 @@ private:
     } _data{};
 };
 // False if there is no address at all in time. An address of the other family will do then
-bool wait_for_address(const AddressState& state, const bool prefer_ipv6, const uint32_t timeout_ms);
+// request_dns is called once if only IPv6 has arrived, without a DNS server
+bool wait_for_address(const AddressState& state, const bool prefer_ipv6, const uint32_t timeout_ms,
+                      void (*request_dns)() = nullptr);
+// Is it time to ask for a DNS server with DHCPv6? Not with IPv4, because the answer would replace the servers of that
+bool wants_dhcp6(const progress_t& p, const bool prefer_ipv6, const bool can_ipv4);
 #if M5UTILITY_NET_HAS_WIFI || M5UTILITY_NET_HAS_ETHERNET
 // When the link is up. The addresses arrive with IP_EVENT_GOT_IP6
 void start_ipv6(esp_netif_t* netif);
 // IP_EVENT_GOT_IP6. Ignores the other interfaces
 void receive_ipv6(AddressState& state, const esp_netif_t* netif, const void* event_data);
+// The address came with DHCP, and the DNS servers with it
+void receive_ipv4(AddressState& state, const uint32_t address);
+// When the link is lost
+void lose_addresses(AddressState& state);
 #endif
 
 // dns.cpp
-bool has_dns();  // Is any server set?
+// lwIP has one table of DNS servers for both families. Each DHCP reply and router advertisement writes from its first
+// place on, over the servers of the other family. The functions below put them in order again
+struct dns_server_t {
+    Family family;      // Any: empty
+    uint32_t words[4];  // IPv4 uses only the first one
+    uint8_t zone;       // IPv6: the interface of a link-local address
+};
+// learned: the IPv4 servers that came with the address. Returns true if the table has changed. Does nothing if there is
+// another IPv4 server in it, because only the application can have set that
+bool arrange_dns(dns_server_t* table, const size_t count, const dns_server_t* learned, const size_t learned_count,
+                 const bool prefer_ipv6);
+
+bool has_dns();                               // Is any server set?
+void remember_ipv4_dns();                     // When the IPv4 address has arrived
+void keep_dns_order(const bool prefer_ipv6);  // Before names are resolved
+void forget_dns();                            // When the connection is lost
+#if M5UTILITY_NET_HAS_WIFI || M5UTILITY_NET_HAS_ETHERNET
+// Asks for DNS servers. One interface at a time. Does nothing without CONFIG_LWIP_IPV6_DHCP6
+void start_dhcp6(esp_netif_t* netif);
+void stop_dhcp6();  // Before the interface goes away
+#endif
 
 // wifi.cpp
 bool start_station(const config_t& cfg, const board_config_t& board);

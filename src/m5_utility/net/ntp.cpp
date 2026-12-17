@@ -199,6 +199,7 @@ void start_resolve(void* arg)
 
 bool resolve(uint32_t& address, const char* name, Wait& wait)
 {
+    m5::utility::net::detail::keep_dns_order(m5::utility::net::detail::prefers_ipv6());
     resolve_request_t request{};
     request.name  = name;
     request.query = current_query + 1;

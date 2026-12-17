@@ -15,6 +15,7 @@
 #include <esp_event.h>
 #include <esp_netif.h>
 #include <esp_wifi.h>
+#include <lwip/dns.h>
 #include <lwip/netdb.h>
 #include <lwip/sockets.h>
 #include <nvs.h>
@@ -137,6 +138,21 @@ std::string http_status_line(const char* host)
     freeaddrinfo(found);
     return result;
 }
+
+#if LWIP_IPV4 && LWIP_IPV6
+ip_addr_t server_address(const char* address)
+{
+    ip_addr_t result{};
+    EXPECT_NE(ipaddr_aton(address, &result), 0);
+    return result;
+}
+
+std::string dns_server(const uint8_t index)
+{
+    char buf[net::IP_LENGTH]{};
+    return ipaddr_ntoa_r(dns_getserver(index), buf, sizeof(buf)) ? buf : "";
+}
+#endif
 
 constexpr time_t EPOCH_2026{1767225600};  // 2026-01-01 00:00:00 UTC
 // TEST-NET-1 (RFC 5737): nobody answers there
@@ -515,6 +531,47 @@ TEST(Ntp, Timeout)
     EXPECT_GT(time(nullptr), EPOCH_2026);
     net::end();
 }
+
+#if LWIP_IPV4 && LWIP_IPV6
+TEST(Ntp, DnsServerOverwritten)
+{
+    if (!has_test_network()) {
+        GTEST_SKIP() << "M5UTILITY_TEST_SSID is not set";
+    }
+    // As a router advertisement does it, with a server that does not answer (2001:db8::/32 is for documentation)
+    const ip_addr_t silent = server_address("2001:db8::1");
+    EXPECT_TRUE(net::begin(station_config()));
+    const std::string router = dns_server(0);
+    for (int i = 0; i < 2; ++i) {
+        dns_setserver(0, &silent);
+        const auto start_at = m5::utility::millis();
+        EXPECT_TRUE(net::syncTime(net::NTP_SERVERS_JP, net::NTP_SERVER_COUNT)) << i;
+        EXPECT_LT(m5::utility::elapsedSince(start_at), 4000U) << i;
+        EXPECT_EQ(dns_server(0), router) << i;
+        EXPECT_EQ(dns_server(1), "2001:DB8::1") << i;
+    }
+    net::end();
+    for (uint8_t i = 0; i < DNS_MAX_SERVERS; ++i) {
+        EXPECT_TRUE(ip_addr_isany(dns_getserver(i))) << dns_server(i) << " is left";
+    }
+}
+
+TEST(Ntp, DnsServerOfTheApplication)
+{
+    if (!has_test_network()) {
+        GTEST_SKIP() << "M5UTILITY_TEST_SSID is not set";
+    }
+    const ip_addr_t own    = server_address("1.1.1.1");
+    const ip_addr_t silent = server_address("2001:db8::1");
+    EXPECT_TRUE(net::begin(station_config()));
+    dns_setserver(0, &own);
+    dns_setserver(1, &silent);
+    EXPECT_TRUE(net::syncTime(net::NTP_SERVERS_JP, net::NTP_SERVER_COUNT));
+    EXPECT_EQ(dns_server(0), "1.1.1.1");
+    EXPECT_EQ(dns_server(1), "2001:DB8::1");
+    net::end();
+}
+#endif
 
 TEST(Ntp, KeepsTimeZone)
 {
