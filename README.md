@@ -13,7 +13,7 @@ Requires a C++11 (or later) toolchain that ships the C++ standard library (libst
 AVR cores (Arduino Uno / Mega etc.) are **not** supported because avr-gcc does not provide the C++ standard library.
 
 ### Network helpers for examples
-`m5_utility/net/net.hpp` (wired Ethernet, Wi-Fi station, access point) and `m5_utility/net/ntp.hpp` (time from NTP) are helpers for the examples of M5Unit-*. They are opt-in: `M5Utility.h` does not include them, and they add no dependency.
+`m5_utility/net/net.hpp` (wired Ethernet, Wi-Fi station, access point) and `m5_utility/net/ntp.hpp` (time from NTP) are helpers for the examples of M5Unit-*. They are opt-in: `M5Utility.h` does not include them, and they add no dependency. Only IPv4 so far.
 
 | | Wi-Fi | Wired Ethernet | Needs |
 |---|---|---|---|
@@ -60,7 +60,7 @@ C++11 以降かつ C++ 標準ライブラリ (libstdc++ / libc++) を持つツ�
 AVR コア (Arduino Uno / Mega など) は avr-gcc が C++ 標準ライブラリを提供しないため **非対応** です。
 
 ### example 用のネットワーク補助
-`m5_utility/net/net.hpp` (有線 LAN、Wi-Fi の STA / AP) と `m5_utility/net/ntp.hpp` (NTP による時刻合わせ) は、M5Unit-* の example のための補助です。`M5Utility.h` からは include されず、使わなければ依存も増えません。
+`m5_utility/net/net.hpp` (有線 LAN、Wi-Fi の STA / AP) と `m5_utility/net/ntp.hpp` (NTP による時刻合わせ) は、M5Unit-* の example のための補助です。`M5Utility.h` からは include されず、使わなければ依存も増えません。現在は IPv4 のみです。
 
 | | Wi-Fi | 有線 LAN | 必要なもの |
 |---|---|---|---|

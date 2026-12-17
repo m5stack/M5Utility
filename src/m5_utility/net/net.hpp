@@ -31,7 +31,9 @@
   looks up the board (M5GFX 0.2.28 or later). The others do not need M5Unified.
   @note Do not use <WiFi.h> or <ETH.h> to connect as well. Servers and clients on top of the connection (WebServer,
   esp_http_server, sockets etc.) are fine.
-  @note The reason of a failure is in the log. Build with M5_LOG_LEVEL=2 or more to see it.
+  @note Only IPv4 so far.
+  @note The reason of a failure is in the log. Build with M5_LOG_LEVEL=2 or more to see it (without M5_LOG_LEVEL,
+  CORE_DEBUG_LEVEL counts: "Core Debug Level" of Arduino IDE). NDEBUG turns the log off.
 
   @par What the boards need
   - Chips with Wi-Fi: nothing
@@ -115,10 +117,12 @@ struct config_t {
   @note boardConfig() or boardConfigCoreP4X() fills this in. The initial values are for a chip with Wi-Fi
  */
 struct board_config_t {
-    bool has_wifi{true};                         //!< False not to try Wi-Fi
-    int8_t sdio[7]{-1, -1, -1, -1, -1, -1, -1};  //!< CLK, CMD, D0, D1, D2, D3, RESET of ESP-Hosted. -1: leave as is
-    bool has_ethernet{};                         //!< True if there is a PHY on the RMII pins
-    int8_t eth_mdc{-1}, eth_mdio{-1}, eth_reset{-1};
+    bool has_wifi{true};                             //!< False not to try Wi-Fi
+    int8_t sdio[7]{-1, -1, -1, -1, -1, -1, -1};      //!< CLK, CMD, D0, D1, D2, D3, RESET of ESP-Hosted. -1: leave as is
+    bool has_ethernet{};                             //!< True if there is a PHY on the RMII pins
+    int8_t eth_mdc{-1};                              //!< MDC of the PHY
+    int8_t eth_mdio{-1};                             //!< MDIO of the PHY
+    int8_t eth_reset{-1};                            //!< Reset of the PHY. -1 if it is not connected
     int8_t eth_rmii[7]{-1, -1, -1, -1, -1, -1, -1};  //!< REF_CLK, TX_EN, TXD0, TXD1, CRS_DV, RXD0, RXD1
     int32_t eth_phy_addr{-1};                        //!< -1 to detect
 };
@@ -131,7 +135,11 @@ struct board_config_t {
   @note Blocks until connected, up to the sum of the timeouts
  */
 bool begin(const config_t& cfg, const board_config_t& board);
-//! @brief Disconnect. begin() can be called again
+/*!
+  @brief Disconnect. begin() can be called again
+  @note Close the sockets, and stop the servers and clients that use the connection first. Data that they have not read
+  belongs to the network interface, which goes away here
+ */
 void end();
 //! @brief The transport in use
 Mode mode();
@@ -149,6 +157,10 @@ uint8_t clients();
 
 /*!
   @brief The settings of CoreP4X, for a build without M5Unified
+  @warning The PHY of wired Ethernet is on the shared 3.3 V rail, which is off after power on. M5.begin() turns it on.
+  Without M5Unified the application has to do that before net::begin(): set gpio12 of the I/O expander M5IOE1 on the
+  internal I2C bus to output, push-pull, high. Otherwise net::begin() fails, unless the rail is still on from an
+  earlier firmware
   @note Only wired Ethernet, because Wi-Fi needs an add-on board. With that, set has_wifi to true:
   @code
   auto board     = net::boardConfig();  // Or boardConfigCoreP4X()

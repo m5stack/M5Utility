@@ -391,6 +391,18 @@ TEST(NetNtp, ReplyRejected)
     reply = ntp_reply_t{};
     reply.put(40, 0, 0);
     EXPECT_TRUE(reply.rejected()) << "no time";
+
+    // The clock of the server itself is wrong
+    constexpr uint32_t ntp_1970{2208988800UL};
+    constexpr uint32_t ntp_2020{3786825600UL};
+    reply.put(40, ntp_1970 + 100, 0);
+    EXPECT_TRUE(reply.rejected()) << "1970";
+    reply.put(40, ntp_1970 - 100, 0);
+    EXPECT_TRUE(reply.rejected()) << "1969";
+    reply.put(40, ntp_2020 - 1, 0);
+    EXPECT_TRUE(reply.rejected()) << "2019";
+    reply.put(40, ntp_2020, 0);
+    EXPECT_FALSE(reply.rejected()) << "2020";
 }
 
 TEST(NetNtp, ReplyAccepted)

@@ -42,6 +42,7 @@ constexpr uint8_t LEAP_NOT_SYNCHRONIZED{3};
 constexpr uint8_t MAX_STRATUM{15};
 
 constexpr uint64_t SECONDS_1900_TO_1970{2208988800ULL};
+constexpr int64_t EARLIEST_US{1577836800LL * 1000000};  // 2020-01-01. A server that says less has a wrong clock
 
 uint64_t read_be64(const uint8_t* p)
 {
@@ -96,6 +97,9 @@ bool parse_ntp_reply(int64_t& unix_us, const uint8_t* packet, const size_t len, 
     }
     // The time that the server held the request is not a part of the way
     const int64_t sent = ntp_to_unix_us(transmitted);
+    if (sent < EARLIEST_US) {
+        return false;
+    }
     const int64_t held = sent - ntp_to_unix_us(read_be64(packet + RECEIVE_TIMESTAMP));
     const int64_t way  = static_cast<int64_t>(round_trip_us) - (held > 0 ? held : 0);
     unix_us            = sent + (way > 0 ? way / 2 : 0);
@@ -125,7 +129,7 @@ constexpr uint32_t ROUND_INTERVAL_MS{4500};  // Do not ask the same server more 
 // How long syncTime() has been running, and the calls of on_wait
 class Wait {
 public:
-    Wait(const uint32_t timeout_ms, wait_callback_t on_wait) : _timeout_ms{timeout_ms}, _on_wait{on_wait}
+    Wait(const uint32_t timeout_ms, const wait_callback_t on_wait) : _timeout_ms{timeout_ms}, _on_wait{on_wait}
     {
     }
     bool expired() const
@@ -136,8 +140,8 @@ public:
     void tick()
     {
         if (_on_wait && m5::utility::hasElapsed(_called_at, CALLBACK_INTERVAL_MS)) {
-            _called_at += CALLBACK_INTERVAL_MS;
             _on_wait(static_cast<uint32_t>(m5::utility::elapsedSince(_start_at)));
+            _called_at = m5::utility::millis();  // The calls do not pile up when one takes long
         }
     }
 
@@ -145,7 +149,7 @@ private:
     const m5::utility::elapsed_time_t _start_at{m5::utility::millis()};
     m5::utility::elapsed_time_t _called_at{_start_at};
     const uint32_t _timeout_ms{};
-    wait_callback_t _on_wait{};
+    const wait_callback_t _on_wait{};
 };
 
 // getaddrinfo() can block for much longer than the timeout, so the DNS client is used directly. Its functions have to
@@ -210,8 +214,11 @@ bool resolve(uint32_t& address, const char* name, Wait& wait)
         m5::utility::delay(POLL_INTERVAL_MS);
         wait.tick();
     }
+    if (resolve_state != Resolve::Done) {
+        return false;
+    }
     address = resolved_address;
-    return resolve_state == Resolve::Done;
+    return true;
 }
 
 bool wait_for_reply(int64_t& unix_us, int64_t& received_at, const int sock, const uint64_t cookie,
@@ -276,7 +283,8 @@ bool set_clock(const int64_t unix_us, const int64_t received_at)
     timeval tv{};
     tv.tv_sec  = static_cast<time_t>(now / 1000000);
     tv.tv_usec = static_cast<suseconds_t>(now % 1000000);
-    return settimeofday(&tv, nullptr) == 0;
+    // time_t has 32 bits in Arduino-ESP32 2.x, which ends in 2038
+    return static_cast<int64_t>(tv.tv_sec) == now / 1000000 && settimeofday(&tv, nullptr) == 0;
 }
 
 }  // namespace
@@ -288,7 +296,7 @@ namespace net {
 
 #if M5UTILITY_NET_HAS_NTP
 
-bool syncTime(const char* const* servers, const size_t count, const uint32_t timeout_ms, wait_callback_t on_wait)
+bool syncTime(const char* const* servers, const size_t count, const uint32_t timeout_ms, const wait_callback_t on_wait)
 {
     size_t usable{};
     for (size_t i = 0; servers && i < count; ++i) {
@@ -323,8 +331,10 @@ bool syncTime(const char* const* servers, const size_t count, const uint32_t tim
                 M5_LIB_LOGW("Cannot resolve %s", servers[i]);
             } else if (!ask(unix_us, received_at, address, wait)) {
                 M5_LIB_LOGW("No valid reply of %s", servers[i]);
+            } else if (!set_clock(unix_us, received_at)) {
+                M5_LIB_LOGW("Cannot set the clock to the time of %s", servers[i]);
             } else {
-                return set_clock(unix_us, received_at);
+                return true;
             }
         }
         while (!wait.expired() && !m5::utility::hasElapsed(round_at, ROUND_INTERVAL_MS)) {
@@ -337,7 +347,7 @@ bool syncTime(const char* const* servers, const size_t count, const uint32_t tim
 
 #else
 
-bool syncTime(const char* const*, const size_t, const uint32_t, wait_callback_t)
+bool syncTime(const char* const*, const size_t, const uint32_t, const wait_callback_t)
 {
     M5_LIB_LOGE("NTP is not supported on this target");
     return false;

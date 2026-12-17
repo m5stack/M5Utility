@@ -50,12 +50,19 @@ std::atomic<uint32_t> address{0};
 void on_event(void*, esp_event_base_t base, int32_t id, void* data)
 {
     if (base == IP_EVENT) {
-        if (id == IP_EVENT_ETH_GOT_IP) {
-            address = static_cast<const ip_event_got_ip_t*>(data)->ip_info.ip.addr;
-        } else if (id == IP_EVENT_ETH_LOST_IP) {
-            address = 0;
+        // The application can have another Ethernet interface (with another key), e.g. a chip on SPI
+        if (id == IP_EVENT_ETH_GOT_IP || id == IP_EVENT_ETH_LOST_IP) {
+            const auto* event = static_cast<const ip_event_got_ip_t*>(data);
+            if (event && event->esp_netif == eth_netif) {
+                address = (id == IP_EVENT_ETH_GOT_IP) ? event->ip_info.ip.addr : 0;
+            }
         }
-    } else if (id == ETHERNET_EVENT_CONNECTED) {
+        return;
+    }
+    if (!data || *static_cast<const esp_eth_handle_t*>(data) != driver) {
+        return;
+    }
+    if (id == ETHERNET_EVENT_CONNECTED) {
         link_up = true;
     } else if (id == ETHERNET_EVENT_DISCONNECTED || id == ETHERNET_EVENT_STOP) {
         link_up = false;
@@ -101,7 +108,12 @@ bool install_driver(const board_config_t& board)
     }
     esp_eth_config_t eth_cfg     = ETH_DEFAULT_CONFIG(mac, phy);
     eth_cfg.check_link_period_ms = LINK_CHECK_INTERVAL_MS;
-    return succeeded(esp_eth_driver_install(&eth_cfg, &driver), "esp_eth_driver_install");
+    if (!succeeded(esp_eth_driver_install(&eth_cfg, &driver), "esp_eth_driver_install")) {
+        // The PHY makes the clock that the MAC needs
+        M5_LIB_LOGE("Ethernet: is the PHY powered? (M5.begin() does that on CoreP4X)");
+        return false;
+    }
+    return true;
 }
 
 bool start_driver()
@@ -120,8 +132,8 @@ bool start_driver()
                    "register IP_EVENT")) {
         return false;
     }
-    driver_started = succeeded(esp_eth_start(driver), "esp_eth_start");
-    return driver_started;
+    driver_started = true;  // Even if it fails: it can be half way, and has to be stopped then
+    return succeeded(esp_eth_start(driver), "esp_eth_start");
 }
 
 }  // namespace
@@ -182,18 +194,17 @@ void stop_ethernet()
         esp_netif_destroy(eth_netif);
         eth_netif = nullptr;
     }
-    if (driver) {
-        succeeded(esp_eth_driver_uninstall(driver), "esp_eth_driver_uninstall");
-        driver = nullptr;
-    }
-    if (phy) {
+    // A driver that is still there uses the PHY and the MAC
+    const bool uninstalled = !driver || succeeded(esp_eth_driver_uninstall(driver), "esp_eth_driver_uninstall");
+    if (phy && uninstalled) {
         phy->del(phy);
-        phy = nullptr;
     }
-    if (mac) {
+    if (mac && uninstalled) {
         mac->del(mac);
-        mac = nullptr;
     }
+    driver  = nullptr;
+    phy     = nullptr;
+    mac     = nullptr;
     link_up = false;
     address = 0;
 }

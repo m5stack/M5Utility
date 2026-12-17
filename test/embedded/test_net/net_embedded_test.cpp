@@ -375,6 +375,19 @@ TEST(Ntp, NotConnected)
     EXPECT_LE(time(nullptr), 1005) << "the clock is left alone";
 }
 
+TEST(Ntp, SlowCallback)
+{
+    static int calls{};
+    calls = 0;
+    // Longer than the interval: the calls do not pile up
+    EXPECT_FALSE(net::syncTime(NO_SERVER, 1, 6000, [](uint32_t) {
+        ++calls;
+        m5::utility::delay(1500);
+    }));
+    EXPECT_GE(calls, 2);
+    EXPECT_LE(calls, 3);
+}
+
 TEST(Ntp, Sync)
 {
     if (!has_test_network()) {

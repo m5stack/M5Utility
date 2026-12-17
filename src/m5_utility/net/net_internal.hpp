@@ -20,10 +20,21 @@
 #include <esp_idf_version.h>
 #endif
 
+// The helpers use IPv4. A project for IPv6 only (CONFIG_LWIP_IPV4=n) has to build too, whether it uses them or not.
+// That option does not exist before ESP-IDF 5.1
+#if defined(ESP_PLATFORM)
+#if ESP_IDF_VERSION < ESP_IDF_VERSION_VAL(5, 1, 0) || defined(CONFIG_LWIP_IPV4)
+#define M5UTILITY_NET_HAS_IPV4 1
+#endif
+#endif
+#if !defined(M5UTILITY_NET_HAS_IPV4)
+#define M5UTILITY_NET_HAS_IPV4 0
+#endif
+
 // A component can be missing from an ESP-IDF build that limits COMPONENTS, hence the header checks.
 // SOC_WIFI_SUPPORTED does not exist in ESP-IDF 4.4 (Arduino-ESP32 2.x), which has CONFIG_ESP32_WIFI_ENABLED.
 // ESP32-P4 has esp_wifi.h even without a radio, so the header alone says nothing.
-#if defined(ESP_PLATFORM) && \
+#if M5UTILITY_NET_HAS_IPV4 && \
     (SOC_WIFI_SUPPORTED || defined(CONFIG_ESP32_WIFI_ENABLED) || defined(CONFIG_ESP_WIFI_REMOTE_ENABLED))
 #if defined(ARDUINO) && defined(CONFIG_IDF_TARGET_ESP32P4) && !__has_include(<esp32-hal-hosted.h>)
 // Arduino-ESP32 before 3.3.1 can start ESP-Hosted only through <WiFi.h>
@@ -36,7 +47,7 @@
 #endif
 
 // esp_eth_phy_new_generic() exists from ESP-IDF 5.4
-#if defined(CONFIG_IDF_TARGET_ESP32P4)
+#if M5UTILITY_NET_HAS_IPV4 && defined(CONFIG_IDF_TARGET_ESP32P4)
 #if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(5, 4, 0) && defined(CONFIG_ETH_USE_ESP32_EMAC) && \
     __has_include(<esp_eth.h>) && __has_include(<nvs_flash.h>)
 #define M5UTILITY_NET_HAS_ETHERNET 1
@@ -46,7 +57,7 @@
 #define M5UTILITY_NET_HAS_ETHERNET 0
 #endif
 
-#if defined(ESP_PLATFORM)
+#if M5UTILITY_NET_HAS_IPV4
 #if __has_include(<esp_netif.h>) && __has_include(<lwip/sockets.h>)
 #define M5UTILITY_NET_HAS_NTP 1
 #endif
