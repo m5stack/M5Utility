@@ -108,6 +108,15 @@ TEST(NetConfig, NothingSelectedIsValid)
     EXPECT_TRUE(is_valid_config(config_t{}));
 }
 
+TEST(NetConfig, StationTimeout)
+{
+#if defined(CONFIG_SOC_WIFI_SUPPORT_5G)
+    EXPECT_EQ(config_t{}.station_timeout_ms, 40000U) << "a scan of both bands takes 12 seconds";
+#else
+    EXPECT_EQ(config_t{}.station_timeout_ms, 20000U);
+#endif
+}
+
 TEST(NetConfig, SsidLength)
 {
     EXPECT_TRUE(valid_station("", "")) << "use the stored config";

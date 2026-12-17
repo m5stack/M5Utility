@@ -80,6 +80,13 @@ enum class Family : uint8_t {
 
 constexpr size_t IP_LENGTH{46};  //!< Enough for any address as a string, including the terminator
 
+#if defined(CONFIG_SOC_WIFI_SUPPORT_5G)
+// ESP32-C5: a scan of both bands takes about 12 seconds, and the first one can miss the access point
+constexpr uint32_t DEFAULT_STATION_TIMEOUT_MS{40000};
+#else
+constexpr uint32_t DEFAULT_STATION_TIMEOUT_MS{20000};
+#endif
+
 /*!
   @struct config_t
   @brief What begin() tries, in the order of wired Ethernet, station and access point
@@ -88,7 +95,8 @@ struct config_t {
     bool ethernet{true};                      //!< Try wired Ethernet on the boards that have it
     uint32_t ethernet_link_timeout_ms{3000};  //!< How long to wait for the link (is a cable connected?)
     uint32_t ethernet_ip_timeout_ms{10000};   //!< How long to wait for an address after the link is up
-    uint32_t station_timeout_ms{20000};       //!< How long to wait for the station to connect and get an address
+    //! How long to wait for the station to connect and get an address (40 seconds on chips with 5 GHz)
+    uint32_t station_timeout_ms{DEFAULT_STATION_TIMEOUT_MS};
     bool prefer_ipv6{};  //!< Use IPv6 if the network has both. Waits for an IPv6 address for up to 10 seconds then
 
     ///@name Set by useStation() and useAccessPoint()
