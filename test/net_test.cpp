@@ -600,7 +600,10 @@ TEST(NetAddress, WaitAsksForDnsOnce)
 {
     static int calls{};
     calls            = 0;
-    const auto count = []() { ++calls; };
+    const auto count = []() {
+        ++calls;
+        return true;
+    };
 
     AddressState state{};
     state.addIpv6(make_ipv6(0xfd00, 0, 0, 0, 0, 0, 0, 1));
@@ -610,6 +613,18 @@ TEST(NetAddress, WaitAsksForDnsOnce)
     state.setIpv4(make_ipv4(192, 168, 1, 10));
     EXPECT_TRUE(wait_for_address(state, true, ADDRESS_WAIT_MS * 3, count));
     EXPECT_EQ(calls, 1) << "IPv4 brings its own DNS server";
+}
+
+TEST(NetAddress, WaitAsksAgainUntilItCan)
+{
+    // Not before the link is up: the interface is set up again then, which drops what was started
+    static int calls{};
+    calls                = 0;
+    const auto link_late = []() { return ++calls >= 3; };
+    AddressState state{};
+    state.addIpv6(make_ipv6(0xfd00, 0, 0, 0, 0, 0, 0, 1));
+    EXPECT_TRUE(wait_for_address(state, true, ADDRESS_WAIT_MS * 5, link_late));
+    EXPECT_EQ(calls, 3);
 }
 
 TEST(NetAddress, WantsDhcp6)

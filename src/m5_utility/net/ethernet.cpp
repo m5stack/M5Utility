@@ -22,6 +22,7 @@ namespace {
 
 using m5::utility::net::board_config_t;
 using m5::utility::net::detail::lose_addresses;
+using m5::utility::net::detail::lose_ipv4;
 using m5::utility::net::detail::receive_ipv4;
 using m5::utility::net::detail::receive_ipv6;
 using m5::utility::net::detail::start_ipv6;
@@ -59,7 +60,7 @@ void on_event(void*, esp_event_base_t base, int32_t id, void* data)
                 if (id == IP_EVENT_ETH_GOT_IP) {
                     receive_ipv4(addresses, event->ip_info.ip.addr);
                 } else {
-                    addresses.setIpv4(0);
+                    lose_ipv4(addresses);
                 }
             }
         } else if (id == IP_EVENT_GOT_IP6) {
@@ -177,7 +178,10 @@ bool start_ethernet(const config_t& cfg, const board_config_t& board)
                     static_cast<unsigned long>(cfg.ethernet_link_timeout_ms));
         return false;
     }
-    if (!wait_for_address(addresses, cfg.prefer_ipv6, cfg.ethernet_ip_timeout_ms, [] { start_dhcp6(eth_netif); })) {
+    if (!wait_for_address(addresses, cfg.prefer_ipv6, cfg.ethernet_ip_timeout_ms, [] {
+            start_dhcp6(eth_netif);  // The link is up here
+            return true;
+        })) {
         M5_LIB_LOGW("Ethernet: no address within %lu ms", static_cast<unsigned long>(cfg.ethernet_ip_timeout_ms));
         return false;
     }

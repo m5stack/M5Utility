@@ -254,7 +254,7 @@ bool wants_dhcp6(const progress_t& p, const bool prefer_ipv6, const bool can_ipv
 }
 
 bool wait_for_address(const AddressState& state, const bool prefer_ipv6, const uint32_t timeout_ms,
-                      void (*request_dns)())
+                      bool (*request_dns)())
 {
     constexpr bool can_ipv4{M5UTILITY_NET_HAS_IPV4 != 0};
     constexpr bool can_ipv6{M5UTILITY_NET_HAS_IPV6 != 0};
@@ -269,8 +269,7 @@ bool wait_for_address(const AddressState& state, const bool prefer_ipv6, const u
                        remember_ipv4_dns();
                    }
                    if (request_dns && !requested && wants_dhcp6(p, prefer_ipv6, can_ipv4)) {
-                       requested = true;
-                       request_dns();
+                       requested = request_dns();
                    }
                    return is_complete(p, prefer_ipv6, can_ipv4, can_ipv6);
                },
@@ -296,6 +295,12 @@ void receive_ipv4(AddressState& state, const uint32_t address)
     stop_dhcp6();
     remember_ipv4_dns();
     state.setIpv4(address);
+}
+
+void lose_ipv4(AddressState& state)
+{
+    forget_ipv4_dns();
+    state.setIpv4(0);
 }
 
 void lose_addresses(AddressState& state)

@@ -276,8 +276,14 @@ dns_families_t find_dns()
 #if M5UTILITY_NET_HAS_WIFI || M5UTILITY_NET_HAS_ETHERNET
     for (uint8_t i = 0; i < DNS_MAX_SERVERS; ++i) {
         const ip_addr_t* address = dns_getserver(i);
-        if (!ip_addr_isany(address)) {
-            (IP_IS_V6(address) ? found.ipv6 : found.ipv4) = true;
+        if (ip_addr_isany(address)) {
+            continue;
+        }
+        if (IP_IS_V6(address)) {
+            found.ipv6 = true;
+        } else if (i != DNS_FALLBACK_SERVER_INDEX) {
+            // DHCP leaves the fallback of the application there, so it says nothing about an address coming
+            found.ipv4 = true;
         }
     }
 #endif
@@ -288,6 +294,13 @@ void remember_ipv4_dns()
 {
 #if (M5UTILITY_NET_HAS_WIFI || M5UTILITY_NET_HAS_ETHERNET) && M5UTILITY_NET_HAS_IPV4 && M5UTILITY_NET_HAS_IPV6
     run_in_tcpip(remember, nullptr);
+#endif
+}
+
+void forget_ipv4_dns()
+{
+#if (M5UTILITY_NET_HAS_WIFI || M5UTILITY_NET_HAS_ETHERNET) && M5UTILITY_NET_HAS_IPV4 && M5UTILITY_NET_HAS_IPV6
+    run_in_tcpip([](void*) { learned_count = 0; }, nullptr);
 #endif
 }
 

@@ -180,9 +180,9 @@ private:
     } _data{};
 };
 // False if there is no address at all in time. An address of the other family will do then
-// request_dns is called once if it is time for start_dhcp6()
+// request_dns is called if it is time for start_dhcp6(), until it returns true
 bool wait_for_address(const AddressState& state, const bool prefer_ipv6, const uint32_t timeout_ms,
-                      void (*request_dns)() = nullptr);
+                      bool (*request_dns)() = nullptr);
 // Is it time for DHCPv6, to get a DNS server? Not with IPv4, because the answer would replace the servers of that
 bool wants_dhcp6(const progress_t& p, const bool prefer_ipv6, const bool can_ipv4);
 #if M5UTILITY_NET_HAS_WIFI || M5UTILITY_NET_HAS_ETHERNET
@@ -192,6 +192,8 @@ void start_ipv6(esp_netif_t* netif);
 void receive_ipv6(AddressState& state, const esp_netif_t* netif, const void* event_data);
 // The address came with DHCP, and the DNS servers with it
 void receive_ipv4(AddressState& state, const uint32_t address);
+// The IPv4 address is gone, but not the link
+void lose_ipv4(AddressState& state);
 // When the link is lost
 void lose_addresses(AddressState& state);
 #endif
@@ -217,8 +219,10 @@ struct dns_families_t {
     bool ipv4;
     bool ipv6;
 };
-dns_families_t find_dns();                    // What kinds of servers are set?
-void remember_ipv4_dns();                     // When the IPv4 address has arrived
+dns_families_t find_dns();  // What kinds of servers are set?
+void remember_ipv4_dns();
+void forget_ipv4_dns();  // The IPv4 address is gone, and with it the way to those servers                     // When
+                         // the IPv4 address has arrived
 void keep_dns_order(const bool prefer_ipv6);  // Before names are resolved
 void forget_dns();                            // When the connection is lost
 #if M5UTILITY_NET_HAS_WIFI || M5UTILITY_NET_HAS_ETHERNET

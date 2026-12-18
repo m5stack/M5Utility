@@ -31,6 +31,7 @@
 namespace {
 
 using m5::utility::net::detail::lose_addresses;
+using m5::utility::net::detail::lose_ipv4;
 using m5::utility::net::detail::receive_ipv4;
 using m5::utility::net::detail::receive_ipv6;
 using m5::utility::net::detail::start_ipv6;
@@ -58,6 +59,7 @@ bool driver_started{};
 std::atomic<bool> keep_connecting{false};
 std::atomic<bool> access_point_started{false};
 std::atomic<bool> stopped{false};
+std::atomic<bool> station_linked{false};
 m5::utility::net::detail::AddressState addresses{};
 
 void on_event(void*, esp_event_base_t base, int32_t id, void* data)
@@ -66,13 +68,14 @@ void on_event(void*, esp_event_base_t base, int32_t id, void* data)
         if (id == IP_EVENT_STA_GOT_IP) {
             receive_ipv4(addresses, static_cast<const ip_event_got_ip_t*>(data)->ip_info.ip.addr);
         } else if (id == IP_EVENT_STA_LOST_IP) {
-            addresses.setIpv4(0);
+            lose_ipv4(addresses);
         } else if (id == IP_EVENT_GOT_IP6) {
             receive_ipv6(addresses, wifi_netif, data);
         }
     } else if (id == WIFI_EVENT_AP_START) {
         access_point_started = true;
     } else if (id == WIFI_EVENT_STA_CONNECTED) {
+        station_linked = true;
         start_ipv6(wifi_netif);
     } else if (id == WIFI_EVENT_AP_STOP) {
         addresses.clear();
@@ -81,6 +84,7 @@ void on_event(void*, esp_event_base_t base, int32_t id, void* data)
         lose_addresses(addresses);
         stopped = true;
     } else if (id == WIFI_EVENT_STA_START || id == WIFI_EVENT_STA_DISCONNECTED) {
+        station_linked = false;
         lose_addresses(addresses);
         // An access point with PMF (WPA3) refuses the first attempts after a reset without disconnecting, and any
         // access point can come back later, so keep trying
@@ -200,7 +204,13 @@ bool start_station(const config_t& cfg, const board_config_t& board)
     if (!start_driver()) {
         return false;
     }
-    if (!wait_for_address(addresses, cfg.prefer_ipv6, cfg.station_timeout_ms, []() { start_dhcp6(wifi_netif); })) {
+    if (!wait_for_address(addresses, cfg.prefer_ipv6, cfg.station_timeout_ms, []() {
+            // The interface is set up when the station starts, which drops anything started before
+            if (station_linked) {
+                start_dhcp6(wifi_netif);
+            }
+            return station_linked.load();
+        })) {
         M5_LIB_LOGW("Station: no connection within %u ms", static_cast<unsigned>(cfg.station_timeout_ms));
         return false;
     }

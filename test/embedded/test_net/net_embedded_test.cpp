@@ -103,6 +103,16 @@ bool is_ipv6(const std::string& address)
     return address.find(':') != std::string::npos;
 }
 
+// The IPv6 address can come after begin()
+bool wait_for_ipv6_address()
+{
+    const auto start_at = m5::utility::millis();
+    while (own_ip(net::Family::IPv6).empty() && !m5::utility::hasElapsed(start_at, 15000)) {
+        m5::utility::delay(100);
+    }
+    return !own_ip(net::Family::IPv6).empty();
+}
+
 // With prefer_ipv6. The address can come after begin(), if a packet got lost
 bool wait_for_ipv6()
 {
@@ -589,6 +599,24 @@ TEST(Ntp, DnsServerOverwritten)
     for (uint8_t i = 0; i < DNS_MAX_SERVERS; ++i) {
         EXPECT_TRUE(ip_addr_isany(dns_getserver(i))) << dns_server(i) << " is left";
     }
+}
+
+TEST(Ntp, Ipv4Lost)
+{
+    if (!has_test_network() || !has_ipv6_network()) {
+        GTEST_SKIP() << "M5UTILITY_TEST_IPV6 is not 1";
+    }
+    // As if the DHCP lease had run out: the DNS server of IPv4 cannot be reached then, and is not put first again
+    EXPECT_TRUE(net::begin(station_config()));
+    EXPECT_TRUE(wait_for_ipv6_address());
+    const std::string router = dns_server(0);
+    EXPECT_EQ(esp_event_post(IP_EVENT, IP_EVENT_STA_LOST_IP, nullptr, 0, portMAX_DELAY), ESP_OK);
+    m5::utility::delay(200);
+    const ip_addr_t ipv6 = server_address("2001:db8::1");
+    dns_setserver(0, &ipv6);
+    net::syncTime(NO_SERVER, 1, 100);  // Only for the order of the DNS servers
+    EXPECT_NE(dns_server(0), router);
+    net::end();
 }
 
 TEST(Ntp, DnsServerOfTheApplication)
