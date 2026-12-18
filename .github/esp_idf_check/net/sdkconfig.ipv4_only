@@ -1,0 +1,2 @@
+# IPv4 only
+# CONFIG_LWIP_IPV6 is not set
