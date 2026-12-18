@@ -251,7 +251,9 @@ TEST(Net, AccessPoint)
 {
     EXPECT_TRUE(net::begin(access_point_config()));
     expect_access_point();
+    const auto end_at = m5::utility::millis();
     net::end();
+    EXPECT_LT(m5::utility::elapsedSince(end_at), 500U) << "nothing to wait for";
 }
 
 TEST(Net, BeginTwice)
@@ -424,6 +426,22 @@ TEST(Net, BandIsNotKept)
     EXPECT_EQ(mode, WIFI_BAND_MODE_AUTO);
     net::end();
 }
+
+TEST(Net, Prefer5GHzNotHoweverWeak)
+{
+    if (!has_test_network()) {
+        GTEST_SKIP() << "M5UTILITY_TEST_SSID is not set";
+    }
+    net::config_t cfg = station_config();
+    cfg.wifi_band     = net::Band::Prefer5GHz;
+    EXPECT_TRUE(net::begin(cfg));
+    wifi_config_t used{};
+    EXPECT_EQ(esp_wifi_get_config(WIFI_IF_STA, &used), ESP_OK);
+    EXPECT_EQ(used.sta.scan_method, WIFI_ALL_CHANNEL_SCAN);
+    // 5 GHz wins unless it is more than 20 dB weaker than 2.4 GHz (docs/network.md)
+    EXPECT_EQ(used.sta.threshold.rssi_5g_adjustment, 20);
+    net::end();
+}
 #endif
 
 TEST(Net, StationReachesInternet)
@@ -468,6 +486,33 @@ TEST(Net, StoredStation)
     net::end();
 }
 
+TEST(Net, StoredConfigIsKept)
+{
+    if (!has_test_network()) {
+        GTEST_SKIP() << "M5UTILITY_TEST_SSID is not set";
+    }
+    // A stored config of the application's own: a scan of all the channels
+    EXPECT_TRUE(net::begin(station_config()));
+    wifi_config_t stored{};
+    EXPECT_EQ(esp_wifi_get_config(WIFI_IF_STA, &stored), ESP_OK);
+    stored.sta.scan_method = WIFI_ALL_CHANNEL_SCAN;
+    EXPECT_EQ(esp_wifi_set_config(WIFI_IF_STA, &stored), ESP_OK);
+    net::end();
+
+    // No band is asked for: the stored config is used as it is
+    net::config_t cfg{};
+    cfg.useStation("", "");
+    EXPECT_TRUE(net::begin(cfg));
+    wifi_config_t used{};
+    EXPECT_EQ(esp_wifi_get_config(WIFI_IF_STA, &used), ESP_OK);
+    EXPECT_EQ(used.sta.scan_method, WIFI_ALL_CHANNEL_SCAN);
+    net::end();
+
+    // Back to the usual config for the other tests
+    EXPECT_TRUE(net::begin(station_config()));
+    net::end();
+}
+
 TEST(Net, SwitchAtOnce)
 {
     if (!has_test_network()) {
@@ -487,7 +532,9 @@ TEST(Net, NoStoredStation)
     // Forget the stored config. The driver has to be running for that
     EXPECT_TRUE(net::begin(access_point_config()));
     EXPECT_EQ(esp_wifi_restore(), ESP_OK);
+    const auto end_at = m5::utility::millis();
     net::end();
+    EXPECT_LT(m5::utility::elapsedSince(end_at), 500U) << "the band mode is already back";
 
     net::config_t cfg{};
     cfg.useStation("", "");

@@ -40,6 +40,9 @@ using m5::utility::net::detail::wait_until;
 
 constexpr uint32_t START_TIMEOUT_MS{3000};
 constexpr uint32_t STOP_TIMEOUT_MS{1000};
+#if M5UTILITY_NET_HAS_5GHZ
+constexpr uint8_t PREFER_5GHZ_DB{20};  // Prefer5GHz: 5 GHz wins unless it is more than this weaker than 2.4 GHz
+#endif
 // The firmware of the companion chip keeps its event handlers at esp_wifi_deinit(), so that every event arrives once
 // more after each esp_wifi_init(). Initialize only once there. Elsewhere, deinitializing gives the memory back
 #if defined(CONFIG_IDF_TARGET_ESP32P4)
@@ -167,6 +170,7 @@ bool initialize_driver(const wifi_mode_t mode, const m5::utility::net::board_con
 bool start_driver()
 {
     access_point_started = false;
+    station_linked       = false;
     stopped              = false;
     addresses.clear();
     driver_started = succeeded(esp_wifi_start(), "esp_wifi_start");
@@ -215,7 +219,7 @@ void set_band(wifi_config_t& wifi_cfg, const m5::utility::net::Band band)
     // All the channels have to be scanned, or the first access point found would be taken
     wifi_cfg.sta.scan_method                  = prefer_5ghz ? WIFI_ALL_CHANNEL_SCAN : WIFI_FAST_SCAN;
     wifi_cfg.sta.sort_method                  = WIFI_CONNECT_AP_BY_SIGNAL;
-    wifi_cfg.sta.threshold.rssi_5g_adjustment = prefer_5ghz ? UINT8_MAX : 0;  // 5 GHz however weak
+    wifi_cfg.sta.threshold.rssi_5g_adjustment = prefer_5ghz ? PREFER_5GHZ_DB : 0;
     band_mode                                 = band == Band::Only2_4GHz ? WIFI_BAND_MODE_2G_ONLY
                                                 : band == Band::Only5GHz ? WIFI_BAND_MODE_5G_ONLY
                                                                          : WIFI_BAND_MODE_AUTO;
@@ -266,7 +270,9 @@ bool start_station(const config_t& cfg, const board_config_t& board)
         M5_LIB_LOGI("Use the stored Wi-Fi config");
     }
     set_band(wifi_cfg, cfg.wifi_band);
-    if (!succeeded(esp_wifi_set_config(WIFI_IF_STA, &wifi_cfg), "esp_wifi_set_config")) {
+    // A stored config stays as it is, unless a band is asked for
+    if ((cfg.station_ssid[0] || cfg.wifi_band != Band::Any) &&
+        !succeeded(esp_wifi_set_config(WIFI_IF_STA, &wifi_cfg), "esp_wifi_set_config")) {
         return false;
     }
 
@@ -327,7 +333,8 @@ void stop_wifi()
 {
     keep_connecting = false;
 #if M5UTILITY_NET_HAS_5GHZ
-    if (driver_started) {
+    wifi_band_mode_t band_now{};
+    if (driver_started && (esp_wifi_get_band_mode(&band_now) != ESP_OK || band_now != WIFI_BAND_MODE_AUTO)) {
         // As after a restart, e.g. for an access point next, which needs 2.4 GHz. The driver refuses while the station
         // is still trying to connect
         esp_wifi_disconnect();

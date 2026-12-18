@@ -75,8 +75,8 @@ enum class Family : uint8_t {
 //! @brief Which Wi-Fi band a station uses. Only ESP32-C5 has 5 GHz
 enum class Band : uint8_t {
     Any,         //!< The access point that is found first, in either band
-    Prefer5GHz,  //!< 5 GHz if the access point is there, or else 2.4 GHz. It scans all the channels first (ESP32-C5:
-                 //!< 13 seconds or more). Like Any on the chips without 5 GHz
+    Prefer5GHz,  //!< 5 GHz if the access point is there, unless it is more than 20 dB weaker than 2.4 GHz. It scans
+                 //!< all the channels first (ESP32-C5: 13 seconds or more). Like Any on the chips without 5 GHz
     Only2_4GHz,  //!< 2.4 GHz only. Does not wait for the scan of 5 GHz
     Only5GHz,    //!< 5 GHz only. begin() fails on the chips without 5 GHz
 };
@@ -123,7 +123,8 @@ struct config_t {
 
     /*!
       @brief Try to connect as a Wi-Fi station
-      @param ssid SSID (up to 32 characters). Null or empty to use the config stored by an earlier connection
+      @param ssid SSID (up to 32 characters). Null or empty to use the config stored by an earlier connection. That
+      config is used as it is, unless wifi_band is other than Any (ESP32-C5: its scan settings are then changed)
       @param password Password. Null or empty for an open network
      */
     void useStation(const char* ssid, const char* password);

@@ -185,11 +185,14 @@ ESP-IDF 5.5 needs a Component Manager of 2.5 or later for that.
   | `net::Band` | | Connecting takes |
   |---|---|---|
   | `Any` (default) | The access point that is found first, in either band | Mostly a few seconds, sometimes 15 |
-  | `Prefer5GHz` | 5 GHz if the access point is there, or else 2.4 GHz. It scans all the channels first | 13 seconds or more, 25 if the first scan misses it |
+  | `Prefer5GHz` | 5 GHz if the access point is there, unless it is more than 20 dB weaker than 2.4 GHz. It scans all the channels first | 13 seconds or more, 25 if the first scan misses it |
   | `Only2_4GHz` | 2.4 GHz only. Does not wait for the scan of 5 GHz | A few seconds |
   | `Only5GHz` | 5 GHz only | A few seconds |
 
   The other chips have 2.4 GHz only: `Prefer5GHz` connects on 2.4 GHz then, and `Only5GHz` makes `begin()` fail.
+
+  With the stored config (`useStation()` without an SSID), a band other than `Any` changes the scan settings of that
+  config, and the driver stores them.
 
   ```cpp
   net::config_t cfg{};
@@ -481,11 +484,14 @@ ESP-IDF 5.5 では、Component Manager 2.5 以上が必要です。
   | `net::Band` | | 接続にかかる時間 |
   |---|---|---|
   | `Any` (既定) | 両方のバンドで、最初に見つかったアクセスポイント | 普段は数秒、ときどき 15 秒 |
-  | `Prefer5GHz` | 5 GHz にあれば 5 GHz、無ければ 2.4 GHz。全チャンネルを探してから選ぶ | 13 秒以上。最初の探索で見つからないと 25 秒ほど |
+  | `Prefer5GHz` | 5 GHz にあれば 5 GHz。ただし 2.4 GHz より 20 dB を超えて弱いときは 2.4 GHz。全チャンネルを探してから選ぶ | 13 秒以上。最初の探索で見つからないと 25 秒ほど |
   | `Only2_4GHz` | 2.4 GHz だけ。5 GHz の探索を待たない | 数秒 |
   | `Only5GHz` | 5 GHz だけ | 数秒 |
 
   ほかのチップは 2.4 GHz だけなので、`Prefer5GHz` は 2.4 GHz でつなぎ、`Only5GHz` では `begin()` が失敗します。
+
+  保存済みの設定 (SSID を渡さない `useStation()`) で `Any` 以外を指定すると、その設定の探索方法を書き換え、
+  ドライバーがそれを保存します。
 
   ```cpp
   net::config_t cfg{};
