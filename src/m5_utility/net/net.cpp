@@ -120,6 +120,10 @@ bool is_valid_config(const config_t& cfg)
             M5_LIB_LOGE("Station: the password has to be 8 to 63 characters (or a key of 64 hexadecimal digits)");
             return false;
         }
+        if (cfg.wifi_band == Band::Only5GHz && !M5UTILITY_NET_HAS_5GHZ) {
+            M5_LIB_LOGE("Station: this chip has no 5 GHz");
+            return false;
+        }
     }
     if (cfg.use_access_point) {
         const size_t len = std::strlen(cfg.access_point_ssid);

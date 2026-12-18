@@ -180,6 +180,22 @@ ESP-IDF 5.5 needs a Component Manager of 2.5 or later for that.
   ESP-IDF), so that it can take 15 seconds. That is why `station_timeout_ms` is 40 seconds there.
 - It takes the first access point that it finds, not the one with the strongest signal.
 - An access point of its own is on 2.4 GHz only.
+- `cfg.wifi_band` chooses the band of a station:
+
+  | `net::Band` | | Connecting takes |
+  |---|---|---|
+  | `Any` (default) | The access point that is found first, in either band | Mostly a few seconds, sometimes 15 |
+  | `Prefer5GHz` | 5 GHz if the access point is there, or else 2.4 GHz. It scans all the channels first | 13 seconds or more, 25 if the first scan misses it |
+  | `Only2_4GHz` | 2.4 GHz only. Does not wait for the scan of 5 GHz | A few seconds |
+  | `Only5GHz` | 5 GHz only | A few seconds |
+
+  The other chips have 2.4 GHz only: `Prefer5GHz` connects on 2.4 GHz then, and `Only5GHz` makes `begin()` fail.
+
+  ```cpp
+  net::config_t cfg{};
+  cfg.useStation("ssid", "password");
+  cfg.wifi_band = net::Band::Prefer5GHz;
+  ```
 
 ### Hidden SSIDs
 
@@ -460,6 +476,22 @@ ESP-IDF 5.5 では、Component Manager 2.5 以上が必要です。
   (日本で約 12 秒、ESP-IDF の既定の設定) 待つので、15 秒ほどかかることがあります。そのため `station_timeout_ms` の既定は 40 秒です。
 - 電波の強さではなく、最初に見つかったアクセスポイントにつなぎます。
 - AP になるときは 2.4 GHz だけです。
+- STA のバンドは `cfg.wifi_band` で選べます。
+
+  | `net::Band` | | 接続にかかる時間 |
+  |---|---|---|
+  | `Any` (既定) | 両方のバンドで、最初に見つかったアクセスポイント | 普段は数秒、ときどき 15 秒 |
+  | `Prefer5GHz` | 5 GHz にあれば 5 GHz、無ければ 2.4 GHz。全チャンネルを探してから選ぶ | 13 秒以上。最初の探索で見つからないと 25 秒ほど |
+  | `Only2_4GHz` | 2.4 GHz だけ。5 GHz の探索を待たない | 数秒 |
+  | `Only5GHz` | 5 GHz だけ | 数秒 |
+
+  ほかのチップは 2.4 GHz だけなので、`Prefer5GHz` は 2.4 GHz でつなぎ、`Only5GHz` では `begin()` が失敗します。
+
+  ```cpp
+  net::config_t cfg{};
+  cfg.useStation("ssid", "password");
+  cfg.wifi_band = net::Band::Prefer5GHz;
+  ```
 
 ### ステルスの SSID
 

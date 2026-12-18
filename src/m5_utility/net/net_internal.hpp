@@ -39,6 +39,12 @@
 
 #define M5UTILITY_NET_HAS_IP (M5UTILITY_NET_HAS_IPV4 || M5UTILITY_NET_HAS_IPV6)
 
+#if defined(CONFIG_SOC_WIFI_SUPPORT_5G)
+#define M5UTILITY_NET_HAS_5GHZ 1
+#else
+#define M5UTILITY_NET_HAS_5GHZ 0
+#endif
+
 // A component can be missing from an ESP-IDF build that limits COMPONENTS, hence the header checks.
 // SOC_WIFI_SUPPORTED does not exist in ESP-IDF 4.4 (Arduino-ESP32 2.x), which has CONFIG_ESP32_WIFI_ENABLED.
 // ESP32-P4 has esp_wifi.h even without a radio, so the header alone says nothing.

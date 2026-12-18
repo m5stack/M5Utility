@@ -60,6 +60,16 @@ std::atomic<bool> keep_connecting{false};
 std::atomic<bool> access_point_started{false};
 std::atomic<bool> stopped{false};
 std::atomic<bool> station_linked{false};
+#if M5UTILITY_NET_HAS_5GHZ
+// The driver keeps the band mode until the next restart, also over esp_wifi_deinit(), and it can be set only while
+// Wi-Fi runs. So it is set at each start, and put back to both bands at each stop
+std::atomic<wifi_band_mode_t> band_mode{WIFI_BAND_MODE_AUTO};
+
+void set_band_mode(const wifi_band_mode_t mode)
+{
+    m5::utility::net::detail::succeeded(esp_wifi_set_band_mode(mode), "esp_wifi_set_band_mode");
+}
+#endif
 m5::utility::net::detail::AddressState addresses{};
 
 void on_event(void*, esp_event_base_t base, int32_t id, void* data)
@@ -84,6 +94,11 @@ void on_event(void*, esp_event_base_t base, int32_t id, void* data)
         lose_addresses(addresses);
         stopped = true;
     } else if (id == WIFI_EVENT_STA_START || id == WIFI_EVENT_STA_DISCONNECTED) {
+#if M5UTILITY_NET_HAS_5GHZ
+        if (id == WIFI_EVENT_STA_START) {
+            set_band_mode(band_mode);  // Before the first scan
+        }
+#endif
         station_linked = false;
         lose_addresses(addresses);
         // An access point with PMF (WPA3) refuses the first attempts after a reset without disconnecting, and any
@@ -158,6 +173,60 @@ bool start_driver()
     return driver_started;
 }
 
+#if M5UTILITY_NET_HAS_IPV4
+// An access point is on 2.4 GHz, which the band mode that the driver has stored can exclude (e.g. after a power loss
+// during a station of 5 GHz only). The mode can be changed only while Wi-Fi runs: start as a station for that
+bool allow_2_4ghz()
+{
+#if M5UTILITY_NET_HAS_5GHZ
+    wifi_band_mode_t mode{};
+    if (esp_wifi_get_band_mode(&mode) != ESP_OK || mode == WIFI_BAND_MODE_AUTO) {
+        return true;
+    }
+    band_mode = WIFI_BAND_MODE_AUTO;  // Set when the station starts
+    if (!succeeded(esp_wifi_set_mode(WIFI_MODE_STA), "esp_wifi_set_mode") || !start_driver() ||
+        !wait_until(
+            []() {
+                wifi_band_mode_t now{};
+                return esp_wifi_get_band_mode(&now) == ESP_OK && now == WIFI_BAND_MODE_AUTO;
+            },
+            START_TIMEOUT_MS)) {
+        M5_LIB_LOGE("Cannot set the band mode back to both bands");
+        return false;
+    }
+    stopped = false;
+    if (esp_wifi_stop() == ESP_OK) {
+        wait_until([]() { return stopped.load(); }, STOP_TIMEOUT_MS);
+    }
+    driver_started = false;
+    return succeeded(esp_wifi_set_mode(WIFI_MODE_AP), "esp_wifi_set_mode");
+#else
+    return true;
+#endif
+}
+#endif
+
+// The scan and the band mode for the band to use
+void set_band(wifi_config_t& wifi_cfg, const m5::utility::net::Band band)
+{
+    using m5::utility::net::Band;
+#if M5UTILITY_NET_HAS_5GHZ
+    const bool prefer_5ghz = band == Band::Prefer5GHz;
+    // All the channels have to be scanned, or the first access point found would be taken
+    wifi_cfg.sta.scan_method                  = prefer_5ghz ? WIFI_ALL_CHANNEL_SCAN : WIFI_FAST_SCAN;
+    wifi_cfg.sta.sort_method                  = WIFI_CONNECT_AP_BY_SIGNAL;
+    wifi_cfg.sta.threshold.rssi_5g_adjustment = prefer_5ghz ? UINT8_MAX : 0;  // 5 GHz however weak
+    band_mode                                 = band == Band::Only2_4GHz ? WIFI_BAND_MODE_2G_ONLY
+                                                : band == Band::Only5GHz ? WIFI_BAND_MODE_5G_ONLY
+                                                                         : WIFI_BAND_MODE_AUTO;
+#else
+    (void)wifi_cfg;
+    if (band == Band::Prefer5GHz) {
+        M5_LIB_LOGW("Station: this chip has no 5 GHz, so it takes 2.4 GHz");
+    }
+#endif
+}
+
 // The SSID and the password of the driver have no terminator when they use all the bytes
 template <size_t N>
 size_t copy_bytes(uint8_t (&dst)[N], const char* src)
@@ -186,9 +255,6 @@ bool start_station(const config_t& cfg, const board_config_t& board)
     if (cfg.station_ssid[0]) {
         copy_bytes(wifi_cfg.sta.ssid, cfg.station_ssid);
         copy_bytes(wifi_cfg.sta.password, cfg.station_password);
-        if (!succeeded(esp_wifi_set_config(WIFI_IF_STA, &wifi_cfg), "esp_wifi_set_config")) {
-            return false;
-        }
     } else {
         if (!succeeded(esp_wifi_get_config(WIFI_IF_STA, &wifi_cfg), "esp_wifi_get_config")) {
             return false;
@@ -198,6 +264,10 @@ bool start_station(const config_t& cfg, const board_config_t& board)
             return false;
         }
         M5_LIB_LOGI("Use the stored Wi-Fi config");
+    }
+    set_band(wifi_cfg, cfg.wifi_band);
+    if (!succeeded(esp_wifi_set_config(WIFI_IF_STA, &wifi_cfg), "esp_wifi_set_config")) {
+        return false;
     }
 
     keep_connecting = true;
@@ -221,7 +291,7 @@ bool start_station(const config_t& cfg, const board_config_t& board)
 
 bool start_access_point(const config_t& cfg, const board_config_t& board)
 {
-    if (!initialize_driver(WIFI_MODE_AP, board)) {
+    if (!initialize_driver(WIFI_MODE_AP, board) || !allow_2_4ghz()) {
         return false;
     }
     wifi_config_t wifi_cfg{};
@@ -256,6 +326,16 @@ bool start_access_point(const config_t&, const board_config_t&)
 void stop_wifi()
 {
     keep_connecting = false;
+#if M5UTILITY_NET_HAS_5GHZ
+    if (driver_started) {
+        // As after a restart, e.g. for an access point next, which needs 2.4 GHz. The driver refuses while the station
+        // is still trying to connect
+        esp_wifi_disconnect();
+        if (!wait_until([]() { return esp_wifi_set_band_mode(WIFI_BAND_MODE_AUTO) == ESP_OK; }, STOP_TIMEOUT_MS)) {
+            M5_LIB_LOGW("Cannot set the band mode back to both bands");
+        }
+    }
+#endif
     // The stop is done when its event has arrived. Taking things apart before that races with the event handlers
     if (driver_started && esp_wifi_stop() == ESP_OK && !wait_until([]() { return stopped.load(); }, STOP_TIMEOUT_MS)) {
         M5_LIB_LOGW("No event of the stop");

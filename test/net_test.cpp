@@ -118,6 +118,23 @@ TEST(NetConfig, StationTimeout)
 #endif
 }
 
+TEST(NetConfig, Band)
+{
+    using m5::utility::net::Band;
+    EXPECT_EQ(config_t{}.wifi_band, Band::Any);
+    for (auto&& band : {Band::Any, Band::Prefer5GHz, Band::Only2_4GHz, Band::Only5GHz}) {
+        config_t cfg{};
+        cfg.useStation("ssid", "password");
+        cfg.wifi_band = band;
+#if defined(CONFIG_SOC_WIFI_SUPPORT_5G)
+        EXPECT_TRUE(is_valid_config(cfg)) << static_cast<int>(band);
+#else
+        // Not on a chip without 5 GHz. Prefer5GHz only says what would be better
+        EXPECT_EQ(is_valid_config(cfg), band != Band::Only5GHz) << static_cast<int>(band);
+#endif
+    }
+}
+
 TEST(NetConfig, SsidLength)
 {
     EXPECT_TRUE(valid_station("", "")) << "use the stored config";

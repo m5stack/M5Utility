@@ -42,6 +42,11 @@
 #if !defined(M5UTILITY_TEST_IPV6)
 #define M5UTILITY_TEST_IPV6 ""
 #endif
+// The bands of the test network: "2.4" (also if empty), "5", or "2.4+5" for the same SSID in both
+#if !defined(M5UTILITY_TEST_BANDS)
+#define M5UTILITY_TEST_BANDS ""
+#endif
+
 // "1" if the test network reaches the Internet over IPv6
 #if !defined(M5UTILITY_TEST_IPV6_INTERNET)
 #define M5UTILITY_TEST_IPV6_INTERNET ""
@@ -354,6 +359,72 @@ TEST(Net, StationPrefersIpv6)
         EXPECT_EQ(own_ip(net::Family::IPv6), "") << i;
     }
 }
+
+#if defined(CONFIG_SOC_WIFI_SUPPORT_5G)
+namespace {
+
+// The channel of the access point after begin(), 0 if there is none
+uint8_t connect_with(const net::Band band, uint32_t& elapsed)
+{
+    net::config_t cfg   = station_config();
+    cfg.wifi_band       = band;
+    const auto start_at = m5::utility::millis();
+    const bool ok       = net::begin(cfg);
+    elapsed             = static_cast<uint32_t>(m5::utility::elapsedSince(start_at));
+    wifi_ap_record_t ap{};
+    const uint8_t channel = (ok && esp_wifi_sta_get_ap_info(&ap) == ESP_OK) ? ap.primary : 0;
+    M5_LOGI("Band %d: channel %u, %lu ms", static_cast<int>(band), channel, static_cast<unsigned long>(elapsed));
+    net::end();
+    return channel;
+}
+
+constexpr uint8_t LAST_2_4GHZ_CHANNEL{14};
+
+}  // namespace
+
+TEST(Net, Band)
+{
+    if (!has_test_network()) {
+        GTEST_SKIP() << "M5UTILITY_TEST_SSID is not set";
+    }
+    const std::string bands = std::strlen(M5UTILITY_TEST_BANDS) ? M5UTILITY_TEST_BANDS : "2.4";
+    const bool has_2_4ghz   = bands.find("2.4") != std::string::npos;
+    const bool has_5ghz     = bands.find('5') != std::string::npos && bands != "2.4";
+    uint32_t elapsed{};
+    for (int i = 0; i < 3; ++i) {
+        if (has_2_4ghz) {
+            const uint8_t channel = connect_with(net::Band::Only2_4GHz, elapsed);
+            EXPECT_GE(channel, 1) << i;
+            EXPECT_LE(channel, LAST_2_4GHZ_CHANNEL) << i;
+            EXPECT_LT(elapsed, 12000U) << i << ": no scan of 5 GHz";
+        }
+        if (has_5ghz) {
+            EXPECT_GT(connect_with(net::Band::Only5GHz, elapsed), LAST_2_4GHZ_CHANNEL) << i;
+            EXPECT_GT(connect_with(net::Band::Prefer5GHz, elapsed), LAST_2_4GHZ_CHANNEL) << i;
+        }
+        if (has_2_4ghz && has_5ghz) {
+            // The driver keeps the band: the next begin() must not be stuck with it
+            EXPECT_LE(connect_with(net::Band::Only2_4GHz, elapsed), LAST_2_4GHZ_CHANNEL) << i;
+        }
+        EXPECT_GT(connect_with(net::Band::Any, elapsed), 0) << i;
+    }
+}
+
+TEST(Net, BandIsNotKept)
+{
+    // Not stuck on 5 GHz for an access point after a station of 5 GHz only
+    net::config_t cfg = access_point_config();
+    cfg.useStation("M5Utility-no-such-network", "password");
+    cfg.wifi_band          = net::Band::Only5GHz;
+    cfg.station_timeout_ms = 3000;
+    EXPECT_TRUE(net::begin(cfg));
+    expect_access_point();
+    wifi_band_mode_t mode{};
+    EXPECT_EQ(esp_wifi_get_band_mode(&mode), ESP_OK);
+    EXPECT_EQ(mode, WIFI_BAND_MODE_AUTO);
+    net::end();
+}
+#endif
 
 TEST(Net, StationReachesInternet)
 {

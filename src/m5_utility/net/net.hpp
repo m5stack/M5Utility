@@ -72,6 +72,15 @@ enum class Family : uint8_t {
     IPv6,  //!< Only IPv6
 };
 
+//! @brief Which Wi-Fi band a station uses. Only ESP32-C5 has 5 GHz
+enum class Band : uint8_t {
+    Any,         //!< The access point that is found first, in either band
+    Prefer5GHz,  //!< 5 GHz if the access point is there, or else 2.4 GHz. It scans all the channels first (ESP32-C5:
+                 //!< 13 seconds or more). Like Any on the chips without 5 GHz
+    Only2_4GHz,  //!< 2.4 GHz only. Does not wait for the scan of 5 GHz
+    Only5GHz,    //!< 5 GHz only. begin() fails on the chips without 5 GHz
+};
+
 constexpr size_t IP_LENGTH{46};  //!< Enough for any address as a string, including the terminator
 
 #if defined(CONFIG_SOC_WIFI_SUPPORT_5G)
@@ -97,6 +106,7 @@ struct config_t {
       takes that much longer. An IPv6 address does not mean that the Internet can be reached with it
      */
     bool prefer_ipv6{};
+    Band wifi_band{Band::Any};  //!< Which band the station uses. The access point is always on 2.4 GHz
 
     ///@name Set by useStation() and useAccessPoint()
     ///@note The strings have room for one more character than is valid, so that a too long one can be detected
