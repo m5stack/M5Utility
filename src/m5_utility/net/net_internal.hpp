@@ -226,9 +226,9 @@ struct dns_families_t {
     bool ipv6;
 };
 dns_families_t find_dns();  // What kinds of servers are set?
-void remember_ipv4_dns();
-void forget_ipv4_dns();  // The IPv4 address is gone, and with it the way to those servers                     // When
-                         // the IPv4 address has arrived
+void remember_ipv4_dns();   // When the IPv4 address has arrived
+// The IPv4 address is gone, and with it the way to those servers
+void forget_ipv4_dns();
 void keep_dns_order(const bool prefer_ipv6);  // Before names are resolved
 void forget_dns();                            // When the connection is lost
 #if M5UTILITY_NET_HAS_WIFI || M5UTILITY_NET_HAS_ETHERNET
@@ -253,7 +253,7 @@ void build_ntp_request(uint8_t (&packet)[NTP_PACKET_SIZE], const uint64_t cookie
 // unix_us is the time at the arrival of the reply, in microseconds since 1970
 bool parse_ntp_reply(int64_t& unix_us, const uint8_t* packet, const size_t len, const uint64_t cookie,
                      const uint32_t round_trip_us);
-// Kiss-o'-Death: the server says not to ask it (code is RATE, DENY, RSTR etc.)
+// Kiss-o'-Death: the server says not to ask it (code is DENY, RSTR or RATE)
 bool is_kiss_of_death(char (&code)[5], const uint8_t* packet, const size_t len, const uint64_t cookie);
 
 // ethernet.cpp

@@ -113,9 +113,15 @@ bool is_kiss_of_death(char (&code)[5], const uint8_t* packet, const size_t len, 
         read_be64(packet + ORIGINATE_TIMESTAMP) != cookie) {
         return false;
     }
-    std::memcpy(code, packet + REFERENCE_ID, 4);
-    code[4] = '\0';
-    return true;
+    // Only these say not to ask again. The other codes (INIT, STEP, X...) do not (RFC 5905 7.4)
+    static const char* const refusals[]{"DENY", "RSTR", "RATE"};
+    for (const char* refusal : refusals) {
+        if (std::memcmp(packet + REFERENCE_ID, refusal, 4) == 0) {
+            std::memcpy(code, refusal, 5);
+            return true;
+        }
+    }
+    return false;
 }
 
 }  // namespace detail

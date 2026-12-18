@@ -919,6 +919,16 @@ TEST(NetNtp, KissOfDeath)
     std::memcpy(reply.packet + 12, "DENY", 4);
     EXPECT_TRUE(is_kiss_of_death(code, reply.packet, NTP_PACKET_SIZE, COOKIE));
     EXPECT_STREQ(code, "DENY");
+    std::memcpy(reply.packet + 12, "RSTR", 4);
+    EXPECT_TRUE(is_kiss_of_death(code, reply.packet, NTP_PACKET_SIZE, COOKIE));
+    EXPECT_STREQ(code, "RSTR");
+
+    // The other codes say nothing about asking again (RFC 5905 7.4)
+    std::memcpy(reply.packet + 12, "INIT", 4);
+    EXPECT_FALSE(is_kiss_of_death(code, reply.packet, NTP_PACKET_SIZE, COOKIE)) << "not synchronized yet";
+    std::memcpy(reply.packet + 12, "XABC", 4);
+    EXPECT_FALSE(is_kiss_of_death(code, reply.packet, NTP_PACKET_SIZE, COOKIE)) << "experimental: ignored";
+    std::memcpy(reply.packet + 12, "DENY", 4);
 
     // Only from the server, to our request
     EXPECT_FALSE(is_kiss_of_death(code, reply.packet, NTP_PACKET_SIZE, COOKIE + 1)) << "to another request";
