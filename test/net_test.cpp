@@ -33,6 +33,7 @@ using m5::utility::net::detail::ipv6_kind;
 using m5::utility::net::detail::ipv6_t;
 using m5::utility::net::detail::Ipv6Kind;
 using m5::utility::net::detail::is_complete;
+using m5::utility::net::detail::is_kiss_of_death;
 using m5::utility::net::detail::is_valid_config;
 using m5::utility::net::detail::NTP_PACKET_SIZE;
 using m5::utility::net::detail::parse_ntp_reply;
@@ -888,6 +889,30 @@ TEST(NetNtp, ReplyRejected)
     EXPECT_TRUE(reply.rejected()) << "2019";
     reply.put(40, ntp_2020, 0);
     EXPECT_FALSE(reply.rejected()) << "2020";
+}
+
+TEST(NetNtp, KissOfDeath)
+{
+    ntp_reply_t reply{};
+    reply.packet[1] = 0;
+    std::memcpy(reply.packet + 12, "RATE", 4);
+    char code[5]{"xxxx"};
+    EXPECT_TRUE(is_kiss_of_death(code, reply.packet, NTP_PACKET_SIZE, COOKIE));
+    EXPECT_STREQ(code, "RATE");
+    std::memcpy(reply.packet + 12, "DENY", 4);
+    EXPECT_TRUE(is_kiss_of_death(code, reply.packet, NTP_PACKET_SIZE, COOKIE));
+    EXPECT_STREQ(code, "DENY");
+
+    // Only from the server, to our request
+    EXPECT_FALSE(is_kiss_of_death(code, reply.packet, NTP_PACKET_SIZE, COOKIE + 1)) << "to another request";
+    EXPECT_FALSE(is_kiss_of_death(code, reply.packet, NTP_PACKET_SIZE - 1, COOKIE));
+    EXPECT_FALSE(is_kiss_of_death(code, nullptr, NTP_PACKET_SIZE, COOKIE));
+    reply.packet[0] = 0x23;
+    EXPECT_FALSE(is_kiss_of_death(code, reply.packet, NTP_PACKET_SIZE, COOKIE)) << "not from a server";
+
+    // A reply with a time is not one
+    const ntp_reply_t good{};
+    EXPECT_FALSE(is_kiss_of_death(code, good.packet, NTP_PACKET_SIZE, COOKIE));
 }
 
 TEST(NetNtp, ReplyAccepted)

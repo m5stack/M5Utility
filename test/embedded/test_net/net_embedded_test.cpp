@@ -544,6 +544,26 @@ TEST(Ntp, FirstServerDoesNotAnswer)
     net::end();
 }
 
+TEST(Ntp, StartsAtRandom)
+{
+    if (!has_test_network()) {
+        GTEST_SKIP() << "M5UTILITY_TEST_SSID is not set";
+    }
+    // When the one that does not answer comes first, it takes 1.5 seconds more
+    const char* const servers[]{NO_SERVER[0], "time.cloudflare.com"};
+    EXPECT_TRUE(net::begin(station_config()));
+    int fast{}, slow{};
+    for (int i = 0; i < 10; ++i) {
+        const auto start_at = m5::utility::millis();
+        EXPECT_TRUE(net::syncTime(servers, 2)) << i;
+        (m5::utility::elapsedSince(start_at) < 1000 ? fast : slow) += 1;
+    }
+    M5_LOGI("First the one that answers: %d, the other one: %d", fast, slow);
+    EXPECT_GT(fast, 0);
+    EXPECT_GT(slow, 0);
+    net::end();
+}
+
 TEST(Ntp, Timeout)
 {
     if (!has_test_network()) {
@@ -599,6 +619,29 @@ TEST(Ntp, DnsServerOverwritten)
     for (uint8_t i = 0; i < DNS_MAX_SERVERS; ++i) {
         EXPECT_TRUE(ip_addr_isany(dns_getserver(i))) << dns_server(i) << " is left";
     }
+}
+
+TEST(Ntp, FirstDnsServerDoesNotAnswer)
+{
+    if (!has_test_network() || !has_ipv6_network()) {
+        GTEST_SKIP() << "M5UTILITY_TEST_IPV6 is not 1";
+    }
+    // Both families, and the first server does not answer (TEST-NET-1): lwIP turns to the next one after 7 seconds
+    EXPECT_TRUE(net::begin(station_config()));
+    EXPECT_TRUE(wait_for_ipv6_address());
+    const ip_addr_t silent = server_address("192.0.2.1");
+    const ip_addr_t router = *dns_getserver(0);
+    dns_setserver(0, &silent);
+    dns_setserver(1, &router);
+    // Names that no other test has asked for, so that they are not in the cache
+    const char* const servers[]{"ptbtime1.ptb.de", "ptbtime2.ptb.de", "ptbtime4.ptb.de"};
+    set_clock(1000);
+    const auto start_at = m5::utility::millis();
+    EXPECT_TRUE(net::syncTime(servers, 3));
+    const auto elapsed = m5::utility::elapsedSince(start_at);
+    M5_LOGI("With the first DNS server silent: %lu ms", static_cast<unsigned long>(elapsed));
+    EXPECT_LT(elapsed, 14000U) << "the time is 15 seconds";
+    net::end();
 }
 
 TEST(Ntp, Ipv4Lost)

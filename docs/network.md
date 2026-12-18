@@ -102,7 +102,13 @@ The first one that works is used. Set `cfg.ethernet = false` to leave wired Ethe
 
 ## Boards
 
-What each board supports is in the [README](../README.md#network-helpers).
+| | Wi-Fi | Wired Ethernet | IPv6 | Needs |
+|---|---|---|---|---|
+| Boards with Wi-Fi on the chip | Yes (ESP32-C5: 2.4 and 5 GHz) | No | Yes | - |
+| Tab5 | Yes | No | Yes | Arduino-ESP32 3.3.1 or later, or esp_wifi_remote and esp_hosted on ESP-IDF |
+| CoreP4X | With the add-on board | Yes | Yes | ESP-IDF 5.4 or later, Arduino-ESP32 3.2 or later |
+| Boards with ESP32-H2 | No | No | - | - |
+| PC (Windows, macOS, Linux) | No | No | - | It builds, but `begin()` and `syncTime()` always return false |
 
 ### Tab5 on ESP-IDF
 
@@ -147,7 +153,7 @@ ESP-IDF 5.5 needs a Component Manager of 2.5 or later for that.
   ```
 
   Do not set `has_wifi` without the add-on board. Each attempt takes 3.5 seconds then, and about 9 KB of memory that is
-  not given back.
+  not given back (ESP-IDF 5.5 and 6.1).
 - On ESP-IDF, Wi-Fi also needs the two components of [Tab5](#tab5-on-esp-idf), and this in `sdkconfig.defaults.esp32p4`:
 
   ```ini
@@ -169,9 +175,10 @@ ESP-IDF 5.5 needs a Component Manager of 2.5 or later for that.
 
 ### ESP32-C5 (2.4 GHz and 5 GHz)
 
-- It looks for the access point in both bands. One scan takes about 12 seconds, so that connecting can take 15 seconds
-  even if the access point is near.
-- It takes the first one that it finds. If both bands have the same SSID, that is mostly the one of 2.4 GHz.
+- It looks for the access point in both bands. Mostly it connects within a few seconds. If the first scan misses the
+  access point, it waits until all the channels have been scanned (about 12 seconds in Japan with the default settings of
+  ESP-IDF), so that it can take 15 seconds. That is why `station_timeout_ms` is 40 seconds there.
+- It takes the first access point that it finds, not the one with the strongest signal.
 - An access point of its own is on 2.4 GHz only.
 
 ### Hidden SSIDs
@@ -219,7 +226,7 @@ The timeouts of `begin()` limit all of that. When one of them ends, an address o
 The preference is for `begin()`, `ip()` and `syncTime()` only.
 
 - `getaddrinfo()` with `AF_UNSPEC` asks for an IPv4 address first.
-- The DNS servers of both families share one table in the SDK. Each router advertisement, every few minutes, writes its
+- The DNS servers of both families share one table in the SDK. Each router advertisement (every few minutes, depending on the router) writes its
   IPv6 servers in front. `syncTime()` puts them in order again, but your own connections can be slow or fail in a network
   where the IPv6 servers do not answer.
 - The SDK does not tell when an IPv6 address expires, so `isConnected()` does not notice it.
@@ -236,7 +243,9 @@ net::syncTime(servers, 2);
 There are lists for Japan (`NTP_SERVERS_JP`), the United States (`NTP_SERVERS_US`), Europe (`NTP_SERVERS_EU`) and China
 (`NTP_SERVERS_CN`). The servers are in `ntp.hpp`.
 
-These are public services, so synchronize only now and then. 
+The servers are asked one after the other, starting with a random one, so that a sketch that restarts over and over does
+not always ask the same one. A server that refuses (Kiss-o'-Death) is not asked again within the same call. These are
+public services, so synchronize only now and then. 
 The clock is UTC. For `localtime()`, set the time zone of your place:
 
 ```cpp
@@ -375,7 +384,13 @@ CoreP4X では、先に PHY の電源を入れておく必要があります。[
 
 ## ボード
 
-ボードごとの対応は [README](../README.md#ネットワーク補助) の表を参照してください。
+| | Wi-Fi | 有線 LAN | IPv6 | 必要なもの |
+|---|---|---|---|---|
+| Wi-Fi 内蔵チップのボード | 対応 (ESP32-C5 は 2.4 GHz と 5 GHz) | 非対応 | 対応 | - |
+| Tab5 | 対応 | 非対応 | 対応 | Arduino-ESP32 3.3.1 以上、または ESP-IDF で esp_wifi_remote と esp_hosted |
+| CoreP4X | 増設ボードで対応 | 対応 | 対応 | ESP-IDF 5.4 以上、Arduino-ESP32 3.2 以上 |
+| ESP32-H2 のボード | 非対応 | 非対応 | - | - |
+| PC (Windows / macOS / Linux) | 非対応 | 非対応 | - | ビルドは通りますが、`begin()` と `syncTime()` は常に false を返します |
 
 ### ESP-IDF で Tab5 を使う場合
 
@@ -419,7 +434,7 @@ ESP-IDF 5.5 では、Component Manager 2.5 以上が必要です。
   net::begin(cfg, board);
   ```
 
-  増設ボードが無いときは `has_wifi` を設定しないでください。試すたびに 3.5 秒かかり、約 9 KB のメモリが戻りません。
+  増設ボードが無いときは `has_wifi` を設定しないでください。試すたびに 3.5 秒かかり、約 9 KB のメモリが戻りません (ESP-IDF 5.5 / 6.1)。
 - ESP-IDF の Wi-Fi には、[Tab5](#esp-idf-で-tab5-を使う場合) と同じ 2 つのコンポーネントと、`sdkconfig.defaults.esp32p4` の次の設定も必要です。
 
   ```ini
@@ -441,8 +456,9 @@ ESP-IDF 5.5 では、Component Manager 2.5 以上が必要です。
 
 ### ESP32-C5 (2.4 GHz と 5 GHz)
 
-- 両方のバンドで接続先を探します。一巡に約 12 秒かかるので、近くにあっても接続に 15 秒ほどかかることがあります。
-- 最初に見つかったものにつなぎます。両方のバンドが同じ SSID なら、たいてい 2.4 GHz になります。
+- 両方のバンドで接続先を探します。普段は数秒でつながりますが、最初の探索で見つからないと、全チャンネルを一巡するまで
+  (日本で約 12 秒、ESP-IDF の既定の設定) 待つので、15 秒ほどかかることがあります。そのため `station_timeout_ms` の既定は 40 秒です。
+- 電波の強さではなく、最初に見つかったアクセスポイントにつなぎます。
 - AP になるときは 2.4 GHz だけです。
 
 ### ステルスの SSID
@@ -490,7 +506,7 @@ ESP32-P4 の Wi-Fi には IPv4 が必要です。
 優先の設定が効くのは、`begin()`、`ip()`、`syncTime()` だけです。
 
 - `getaddrinfo()` は、`AF_UNSPEC` なら IPv4 のアドレスを先に問い合わせます。
-- SDK の DNS サーバーの表は、IPv4 と IPv6 で共用です。ルーターの通知が数分ごとに届くたび、IPv6 のサーバーが先頭に書かれます。
+- SDK の DNS サーバーの表は、IPv4 と IPv6 で共用です。ルーターの通知が届くたび (間隔はルーターによるが、数分ごと)、IPv6 のサーバーが先頭に書かれます。
   `syncTime()` は並べ直しますが、IPv6 のサーバーが応答しないネットワークでは、自分の通信が遅くなったり失敗したりすることがあります。
 - IPv6 のアドレスの期限切れは SDK が知らせないので、`isConnected()` は気付きません。
 
@@ -506,6 +522,8 @@ net::syncTime(servers, 2);
 日本 (`NTP_SERVERS_JP`)、米国 (`NTP_SERVERS_US`)、欧州 (`NTP_SERVERS_EU`)、中国 (`NTP_SERVERS_CN`) のリストがあります。
 サーバーの名前は `ntp.hpp` にあります。
 
+サーバーは 1 台ずつ順に問い合わせます。最初の 1 台は毎回ランダムに選ぶので、再起動を繰り返すスケッチでも、同じサーバーに
+集中しません。問い合わせを断ってきたサーバー (Kiss-o'-Death) には、その呼び出しの中では二度と問い合わせません。
 公開のサービスなので、たまに合わせるだけにしてください。
 時計は UTC です。`localtime()` を使う場合は、使う場所のタイムゾーンを設定します。
 

@@ -247,6 +247,8 @@ void build_ntp_request(uint8_t (&packet)[NTP_PACKET_SIZE], const uint64_t cookie
 // unix_us is the time at the arrival of the reply, in microseconds since 1970
 bool parse_ntp_reply(int64_t& unix_us, const uint8_t* packet, const size_t len, const uint64_t cookie,
                      const uint32_t round_trip_us);
+// Kiss-o'-Death: the server says not to ask it (code is RATE, DENY, RSTR etc.)
+bool is_kiss_of_death(char (&code)[5], const uint8_t* packet, const size_t len, const uint64_t cookie);
 
 // ethernet.cpp
 bool start_ethernet(const config_t& cfg, const board_config_t& board);

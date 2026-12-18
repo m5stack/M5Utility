@@ -32,6 +32,7 @@
 namespace {
 
 // Offsets in the packet (RFC 5905)
+constexpr size_t REFERENCE_ID{12};
 constexpr size_t RECEIVE_TIMESTAMP{32};
 constexpr size_t ORIGINATE_TIMESTAMP{24};
 constexpr size_t TRANSMIT_TIMESTAMP{40};
@@ -103,6 +104,17 @@ bool parse_ntp_reply(int64_t& unix_us, const uint8_t* packet, const size_t len, 
     const int64_t held = sent - ntp_to_unix_us(read_be64(packet + RECEIVE_TIMESTAMP));
     const int64_t way  = static_cast<int64_t>(round_trip_us) - (held > 0 ? held : 0);
     unix_us            = sent + (way > 0 ? way / 2 : 0);
+    return true;
+}
+
+bool is_kiss_of_death(char (&code)[5], const uint8_t* packet, const size_t len, const uint64_t cookie)
+{
+    if (!packet || len < NTP_PACKET_SIZE || (packet[0] & 0x07) != MODE_SERVER || packet[1] != 0 ||
+        read_be64(packet + ORIGINATE_TIMESTAMP) != cookie) {
+        return false;
+    }
+    std::memcpy(code, packet + REFERENCE_ID, 4);
+    code[4] = '\0';
     return true;
 }
 
@@ -202,12 +214,13 @@ void start_resolve(void* arg)
     }
 }
 
-bool resolve(ip_addr_t& address, const char* name, const Family family, Wait& wait)
+// Waiting: no answer in time
+Resolve resolve(ip_addr_t& address, const char* name, const Family family, Wait& wait)
 {
     m5::utility::net::detail::keep_dns_order(m5::utility::net::detail::prefers_ipv6());
     resolve_request_t request{name, family};
     if (!run_in_tcpip(start_resolve, &request)) {
-        return false;
+        return Resolve::Failed;
     }
     const auto start_at = m5::utility::millis();
     while (resolve_state == Resolve::Waiting && !wait.expired() &&
@@ -215,11 +228,11 @@ bool resolve(ip_addr_t& address, const char* name, const Family family, Wait& wa
         m5::utility::delay(POLL_INTERVAL_MS);
         wait.tick();
     }
-    if (resolve_state != Resolve::Done) {
-        return false;
+    const Resolve result = resolve_state;
+    if (result == Resolve::Done) {
+        address = resolved_address;
     }
-    address = resolved_address;
-    return true;
+    return result;
 }
 
 struct families_t {
@@ -252,8 +265,11 @@ void find_families(void* arg)
     }
 }
 
-bool wait_for_reply(int64_t& unix_us, int64_t& received_at, const int sock, const uint64_t cookie,
-                    const int64_t sent_at, Wait& wait)
+enum class Reply : uint8_t { None, Valid, Refused };
+
+// on_wait is not called here: a reply that arrives meanwhile would be seen late, and the time would be wrong
+Reply wait_for_reply(int64_t& unix_us, int64_t& received_at, const int sock, const uint64_t cookie,
+                     const int64_t sent_at, Wait& wait)
 {
     uint8_t packet[NTP_PACKET_SIZE]{};
     const auto start_at = m5::utility::millis();
@@ -265,21 +281,25 @@ bool wait_for_reply(int64_t& unix_us, int64_t& received_at, const int sock, cons
         slice.tv_usec   = POLL_INTERVAL_MS * 1000;
         const int ready = select(sock + 1, &readable, nullptr, nullptr, &slice);
         if (ready < 0) {
-            return false;
+            return Reply::None;
         }
         if (ready > 0) {
             received_at   = esp_timer_get_time();
             const int len = recv(sock, packet, sizeof(packet), 0);
             if (len < 0) {
-                return false;
+                return Reply::None;
             }
             if (parse_ntp_reply(unix_us, packet, len, cookie, static_cast<uint32_t>(received_at - sent_at))) {
-                return true;
+                return Reply::Valid;
+            }
+            char code[5]{};
+            if (m5::utility::net::detail::is_kiss_of_death(code, packet, len, cookie)) {
+                M5_LIB_LOGW("The server refuses with %s", code);
+                return Reply::Refused;
             }
         }
-        wait.tick();
     }
-    return false;
+    return Reply::None;
 }
 
 // Returns the size, or 0 if this build does not have the family
@@ -308,14 +328,14 @@ socklen_t to_sockaddr(sockaddr_storage& to, const ip_addr_t& address)
 }
 
 // unix_us is the time at received_at (esp_timer_get_time())
-bool ask(int64_t& unix_us, int64_t& received_at, const ip_addr_t& address, Wait& wait)
+Reply ask(int64_t& unix_us, int64_t& received_at, const ip_addr_t& address, Wait& wait)
 {
     sockaddr_storage to{};
     const socklen_t to_size = to_sockaddr(to, address);
     const int sock          = to_size ? socket(to.ss_family, SOCK_DGRAM, IPPROTO_UDP) : -1;
     if (sock < 0) {
         M5_LIB_LOGE("No socket is left");
-        return false;
+        return Reply::None;
     }
 
     const uint64_t cookie = (static_cast<uint64_t>(esp_random()) << 32) | esp_random();
@@ -323,10 +343,13 @@ bool ask(int64_t& unix_us, int64_t& received_at, const ip_addr_t& address, Wait&
     build_ntp_request(packet, cookie);
 
     // Connected, so that only packets of this server come in
-    bool result           = connect(sock, reinterpret_cast<const sockaddr*>(&to), to_size) == 0;
-    const int64_t sent_at = esp_timer_get_time();
-    result                = result && send(sock, packet, sizeof(packet), 0) == static_cast<int>(sizeof(packet)) &&
-             wait_for_reply(unix_us, received_at, sock, cookie, sent_at, wait);
+    Reply result{Reply::None};
+    if (connect(sock, reinterpret_cast<const sockaddr*>(&to), to_size) == 0) {
+        const int64_t sent_at = esp_timer_get_time();
+        if (send(sock, packet, sizeof(packet), 0) == static_cast<int>(sizeof(packet))) {
+            result = wait_for_reply(unix_us, received_at, sock, cookie, sent_at, wait);
+        }
+    }
     close(sock);
     return result;
 }
@@ -341,13 +364,13 @@ bool set_clock(const int64_t unix_us, const int64_t received_at)
     return static_cast<int64_t>(tv.tv_sec) == now / 1000000 && settimeofday(&tv, nullptr) == 0;
 }
 
-// The preferred family first, then the other one
-bool sync_with(const char* server, Wait& wait)
+// The preferred family first, then the other one. Refused: do not ask this server again
+Reply sync_with(const char* server, Wait& wait)
 {
     families_t found{};
     Family families[2]{};
     if (!run_in_tcpip(find_families, &found)) {
-        return false;
+        return Reply::None;
     }
     const size_t count = m5::utility::net::detail::family_order(families, m5::utility::net::detail::prefers_ipv6(),
                                                                 found.ipv4, found.ipv6);
@@ -358,17 +381,30 @@ bool sync_with(const char* server, Wait& wait)
         const char* const family = families[i] == Family::IPv6 ? "IPv6" : "IPv4";
         ip_addr_t address{};
         int64_t unix_us{}, received_at{};
-        if (!resolve(address, server, families[i], wait)) {
+        const Resolve resolved = resolve(address, server, families[i], wait);
+        if (resolved == Resolve::Waiting && families[i] == Family::IPv4) {
+            // The DNS server does not answer. Asking it for IPv6 as well would only use up the time of the next
+            // servers. A router can drop questions for IPv6 only, so that it is the other way round
+            M5_LIB_LOGW("No answer of the DNS server for %s", server);
+            break;
+        }
+        if (resolved != Resolve::Done) {
             M5_LIB_LOGW("No %s address of %s", family, server);
-        } else if (!ask(unix_us, received_at, address, wait)) {
+            continue;
+        }
+        const Reply reply = ask(unix_us, received_at, address, wait);
+        if (reply == Reply::Refused) {
+            return reply;  // Over the other family it is the same server
+        }
+        if (reply == Reply::None) {
             M5_LIB_LOGW("No valid reply of %s over %s", server, family);
         } else if (!set_clock(unix_us, received_at)) {
             M5_LIB_LOGW("Cannot set the clock to the time of %s", server);
         } else {
-            return true;
+            return reply;
         }
     }
-    return false;
+    return Reply::None;
 }
 
 }  // namespace
@@ -402,15 +438,30 @@ bool syncTime(const char* const* servers, const size_t count, const uint32_t tim
     }
 
     Wait wait{timeout_ms, on_wait};
+    // Not always the same one first: a sketch that restarts over and over would ask that one again and again
+    const size_t first = esp_random() % count;
+    uint32_t refused{};  // A bit for each server that has sent a Kiss-o'-Death
+    constexpr size_t REFUSED_MAX{32};
     // One server after the other, and again from the first. A request or its reply can get lost, because NTP uses UDP
     while (!wait.expired()) {
         const auto round_at = m5::utility::millis();
         for (size_t i = 0; i < count && !wait.expired(); ++i) {
-            if (!servers[i] || !servers[i][0]) {
+            const size_t index       = (first + i) % count;
+            const char* const server = servers[index];
+            const bool is_refused    = index < REFUSED_MAX && (refused & (1UL << index));
+            if (!server || !server[0] || is_refused) {
                 continue;
             }
-            if (sync_with(servers[i], wait)) {
+            const Reply reply = sync_with(server, wait);
+            if (reply == Reply::Valid) {
                 return true;
+            }
+            if (reply == Reply::Refused && index < REFUSED_MAX) {
+                refused |= 1UL << index;
+                if (--usable == 0) {
+                    M5_LIB_LOGE("All the servers refuse");
+                    return false;
+                }
             }
         }
         while (!wait.expired() && !m5::utility::hasElapsed(round_at, ROUND_INTERVAL_MS)) {

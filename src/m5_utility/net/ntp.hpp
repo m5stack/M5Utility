@@ -42,12 +42,15 @@ using wait_callback_t = void (*)(uint32_t elapsed_ms);
 /*!
   @brief Set the system clock (time()) from NTP servers, once
   @param servers Server names, or IPv4 or IPv6 addresses. They have to stay valid until this returns
-  @param count Number of servers. They are asked one after the other, until one replies. Give more than one, because a
-  server can be down, and the same server is asked again only after 4.5 seconds
+  @param count Number of servers. They are asked one after the other, until one replies, starting with a random one: a
+  sketch that restarts over and over does not ask the same server each time. Give more than one, because a server can be
+  down, and the same server is asked again only after 4.5 seconds. A server that refuses (Kiss-o'-Death) is not asked
+  again within the same call
   @param timeout_ms How long to try. One server takes up to 4 seconds (2.5 for its address and 1.5 for its reply), or 8
   if it is asked over both IPv4 and IPv6
-  @param on_wait Called about every second while waiting, e.g. to show the progress. Can be null. Keep it short: a reply
-  that arrives meanwhile is seen late, which makes the time wrong by up to half of that
+  @param on_wait Called about every second while waiting, e.g. to show the progress, but not while a reply is awaited
+  (up to 1.5 seconds). Can be null. The time it takes does not make the clock wrong, but it can make syncTime() return
+  that much later than timeout_ms
   @return True if the clock has been set
   @note Connect to a network first, with net::begin() or in any other way. Returns false at once in the access point
   mode of net::begin()

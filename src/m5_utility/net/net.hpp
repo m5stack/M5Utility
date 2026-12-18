@@ -75,7 +75,8 @@ enum class Family : uint8_t {
 constexpr size_t IP_LENGTH{46};  //!< Enough for any address as a string, including the terminator
 
 #if defined(CONFIG_SOC_WIFI_SUPPORT_5G)
-// ESP32-C5: a scan of both bands takes about 12 seconds, and the first one can miss the access point
+// ESP32-C5: if the first scan misses the access point, it scans all the channels of both bands first (about 12 seconds
+// in Japan with the default settings of ESP-IDF)
 constexpr uint32_t DEFAULT_STATION_TIMEOUT_MS{40000};  //!< Initial value of config_t::station_timeout_ms
 #else
 constexpr uint32_t DEFAULT_STATION_TIMEOUT_MS{20000};  //!< Initial value of config_t::station_timeout_ms
@@ -187,7 +188,7 @@ uint8_t clients();
   @endcode
   On ESP-IDF, the SDIO pins of the add-on board have to be set in sdkconfig as well (docs/network.md)
   @warning Do not set has_wifi without the add-on board: each attempt takes 3.5 seconds and about 9 KB of memory that is
-  not given back (sdmmc_card_init() of ESP-IDF, fixed in its master branch)
+  not given back (sdmmc_card_init() of ESP-IDF 5.5 and 6.1, fixed in its master branch)
  */
 board_config_t boardConfigCoreP4X();
 
