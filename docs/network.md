@@ -216,6 +216,8 @@ ESP-IDF 5.5 needs a Component Manager of 2.5 or later for esp_hosted.
   cfg.wifi_band = net::Band::Prefer5GHz;
   ```
 
+Checked on ToughC5 with Arduino. ESP32-C5 needs ESP-IDF 5.5 or later.
+
 ### Hidden SSIDs
 
 A hidden SSID may not be found on the channels where the chip only listens. These are 12 to 14, and the channels of the
@@ -530,6 +532,8 @@ ESP-IDF 5.5 で esp_hosted を使うには、Component Manager 2.5 以上が必�
   cfg.useStation("ssid", "password");
   cfg.wifi_band = net::Band::Prefer5GHz;
   ```
+
+確認は ToughC5 の Arduino で行いました。ESP32-C5 には ESP-IDF 5.5 以上が必要です。
 
 ### ステルスの SSID
 
