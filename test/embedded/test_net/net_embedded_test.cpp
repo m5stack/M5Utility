@@ -1019,8 +1019,8 @@ TEST(Ethernet, NoCable)
         const auto start_at = m5::utility::millis();
         EXPECT_FALSE(net::begin(cfg));
         const auto elapsed = m5::utility::elapsedSince(start_at);
-        EXPECT_GE(elapsed, 3000U);
-        EXPECT_LT(elapsed, 5000U);
+        EXPECT_GE(elapsed, cfg.ethernet_link_timeout_ms);
+        EXPECT_LT(elapsed, cfg.ethernet_link_timeout_ms + 2000U);
         expect_not_connected();
     }
 }

@@ -96,7 +96,7 @@ The first one that works is used. Set `cfg.ethernet = false` to leave wired Ethe
 
 | Setting | Default | |
 |---|---|---|
-| `ethernet_link_timeout_ms` | 3 s | Is a cable connected? |
+| `ethernet_link_timeout_ms` | 5 s | Is a cable connected? |
 | `ethernet_ip_timeout_ms` | 10 s | For an address after the link is up |
 | `station_timeout_ms` | 20 s (ESP32-C5: 40 s) | To connect and get an address |
 
@@ -397,7 +397,7 @@ CoreP4X では、先に PHY の電源を入れておく必要があります。[
 
 | 設定 | 既定 | |
 |---|---|---|
-| `ethernet_link_timeout_ms` | 3 秒 | ケーブルがつながっているか |
+| `ethernet_link_timeout_ms` | 5 秒 | ケーブルがつながっているか |
 | `ethernet_ip_timeout_ms` | 10 秒 | リンクした後、アドレスが届くまで |
 | `station_timeout_ms` | 20 秒 (ESP32-C5 は 40 秒) | 接続してアドレスが届くまで |
 

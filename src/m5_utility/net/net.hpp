@@ -97,7 +97,7 @@ constexpr uint32_t DEFAULT_STATION_TIMEOUT_MS{20000};  //!< Initial value of con
  */
 struct config_t {
     bool ethernet{true};                      //!< Try wired Ethernet on the boards that have it
-    uint32_t ethernet_link_timeout_ms{3000};  //!< How long to wait for the link (is a cable connected?)
+    uint32_t ethernet_link_timeout_ms{5000};  //!< How long to wait for the link (is a cable connected?)
     uint32_t ethernet_ip_timeout_ms{10000};   //!< How long to wait for an address after the link is up
     //! How long to wait for the station to connect and get an address (40 seconds on chips with 5 GHz)
     uint32_t station_timeout_ms{DEFAULT_STATION_TIMEOUT_MS};
