@@ -108,11 +108,11 @@ jobs:
           - {config: ipv4_only, target: esp32, idf: v6.1, defaults: "net/sdkconfig.ipv4_only"}
           - {config: ipv6_only, target: esp32c6, idf: v5.1.7, defaults: "net/sdkconfig.ipv6_only"}
           - {config: ipv6_only, target: esp32c6, idf: v6.1, defaults: "net/sdkconfig.ipv6_only"}
-          # Wi-Fi of ESP32-P4 by the ESP32-C6 (esp_hosted). ESP-IDF 5.5 needs Component Manager 2.5 or later for it
-          - {config: tab5, target: esp32p4, idf: v5.5.5, defaults: "net/sdkconfig.ipv6;net/sdkconfig.tab5", hosted: true, prepare: 'python -m pip install -q "idf-component-manager~=2.5" && '}
-          - {config: tab5, target: esp32p4, idf: v6.1, defaults: "net/sdkconfig.ipv6;net/sdkconfig.tab5", hosted: true}
-          - {config: corep4x, target: esp32p4, idf: v5.5.5, defaults: "net/sdkconfig.ipv6;net/sdkconfig.corep4x", hosted: true, prepare: 'python -m pip install -q "idf-component-manager~=2.5" && '}
-          - {config: corep4x, target: esp32p4, idf: v6.1, defaults: "net/sdkconfig.ipv6;net/sdkconfig.corep4x", hosted: true}
+          # Wi-Fi of ESP32-P4 by the ESP32-C6 (esp_hosted): the P4 base, then the board. ESP-IDF 5.5 needs Component Manager 2.5 or later for it
+          - {config: tab5, target: esp32p4, idf: v5.5.5, defaults: "net/sdkconfig.ipv6;net/sdkconfig.p4;net/sdkconfig.tab5", hosted: true, prepare: 'python -m pip install -q "idf-component-manager~=2.5" && '}
+          - {config: tab5, target: esp32p4, idf: v6.1, defaults: "net/sdkconfig.ipv6;net/sdkconfig.p4;net/sdkconfig.tab5", hosted: true}
+          - {config: corep4x, target: esp32p4, idf: v5.5.5, defaults: "net/sdkconfig.ipv6;net/sdkconfig.p4;net/sdkconfig.corep4x", hosted: true, prepare: 'python -m pip install -q "idf-component-manager~=2.5" && '}
+          - {config: corep4x, target: esp32p4, idf: v6.1, defaults: "net/sdkconfig.ipv6;net/sdkconfig.p4;net/sdkconfig.corep4x", hosted: true}
 
     steps:
       - name: Checkout

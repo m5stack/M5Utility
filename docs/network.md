@@ -110,9 +110,11 @@ The first one that works is used. Set `cfg.ethernet = false` to leave wired Ethe
 | Boards with ESP32-H2 | No | No | - | - |
 | PC (Windows, macOS, Linux) | No | No | - | It builds, but `begin()` and `syncTime()` always return false |
 
-### Tab5 on ESP-IDF
+### ESP32-P4 on ESP-IDF (Tab5, CoreP4X)
 
-ESP32-P4 has no Wi-Fi of its own. It runs on an ESP32-C6 next to it (ESP-Hosted). The project needs two components in `idf_component.yml`:
+ESP32-P4 has no Wi-Fi of its own. Wi-Fi is done by an ESP32-C6 connected over SDIO (ESP-Hosted). Tab5 has one on the
+board. CoreP4X has none: **Wi-Fi on CoreP4X needs the add-on board with an ESP32-C6.** The project needs two components
+in `idf_component.yml`:
 
 ```yaml
 dependencies:
@@ -126,11 +128,10 @@ dependencies:
       - if: "target == esp32p4"
 ```
 
-and this in `sdkconfig.defaults.esp32p4`:
+The settings are in two parts. Those of ESP32-P4 go in `sdkconfig.defaults.esp32p4`:
 
 ```ini
 CONFIG_SLAVE_IDF_TARGET_ESP32C6=y
-CONFIG_ESP32P4_TAB5_C6_BOARD=y
 CONFIG_ESP_HOSTED_SDIO_RESET_ACTIVE_HIGH=y
 # ESP-IDF 6.1: or the memory is not enough to start
 CONFIG_SPIRAM=y
@@ -138,13 +139,45 @@ CONFIG_ESP_HOSTED_DFLT_TASK_FROM_SPIRAM=y
 CONFIG_ESP_HOSTED_MEMPOOL_PREFER_SPIRAM=y
 ```
 
-ESP-IDF 5.5 needs a Component Manager of 2.5 or later for that.
+Those of the board go in a file of its own, read after them. Tab5 has an ESP32-P4 before rev 3.00 and CoreP4X one of
+rev 3.00 or later, so that an image for one does not start on the other:
+
+```ini
+# sdkconfig.tab5
+CONFIG_ESP32P4_SELECTS_REV_LESS_V3=y
+CONFIG_ESP32P4_REV_MIN_0=y
+CONFIG_ESP32P4_TAB5_C6_BOARD=y
+```
+
+```ini
+# sdkconfig.corep4x
+CONFIG_ESP32P4_SELECTS_REV_LESS_V3=n
+CONFIG_ESP_HOSTED_SDIO_SLOT_1=y
+CONFIG_ESP_HOSTED_PRIV_SDIO_PIN_CLK_SLOT_1=43
+CONFIG_ESP_HOSTED_PRIV_SDIO_PIN_CMD_SLOT_1=44
+CONFIG_ESP_HOSTED_PRIV_SDIO_PIN_D0_SLOT_1=45
+CONFIG_ESP_HOSTED_PRIV_SDIO_PIN_D1_4BIT_BUS_SLOT_1=46
+CONFIG_ESP_HOSTED_PRIV_SDIO_PIN_D2_4BIT_BUS_SLOT_1=47
+CONFIG_ESP_HOSTED_PRIV_SDIO_PIN_D3_4BIT_BUS_SLOT_1=48
+CONFIG_ESP_HOSTED_SDIO_GPIO_RESET_SLAVE=42
+```
+
+Build each board in a build directory of its own (ESP-IDF reads `sdkconfig.defaults.esp32p4` right after
+`sdkconfig.defaults`, then the board):
+
+```sh
+idf.py -B build_tab5 -DSDKCONFIG=build_tab5/sdkconfig -DIDF_TARGET=esp32p4 "-DSDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.tab5" build
+idf.py -B build_corep4x -DSDKCONFIG=build_corep4x/sdkconfig -DIDF_TARGET=esp32p4 "-DSDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.corep4x" build
+```
+
+The ESP-IDF examples of the M5Unit-* libraries do the same with `-DM5_BOARD=tab5` / `-DM5_BOARD=corep4x`.
+ESP-IDF 5.5 needs a Component Manager of 2.5 or later for esp_hosted.
 
 ### CoreP4X
 
 - The PHY of wired Ethernet is on the shared 3.3 V rail, which is off after power on. `M5.begin()` turns it on. Without
   M5Unified the application has to do that itself, or `begin()` fails. See `boardConfigCoreP4X()` in `net.hpp`.
-- Wi-Fi needs the add-on board with an ESP32-C6. It is not tried unless the sketch says that the board is there:
+- Wi-Fi requires the add-on board with an ESP32-C6. It is not tried unless the sketch says that the board is there:
 
   ```cpp
   auto board     = net::boardConfig();  // Or boardConfigCoreP4X() without M5Unified
@@ -154,24 +187,7 @@ ESP-IDF 5.5 needs a Component Manager of 2.5 or later for that.
 
   Do not set `has_wifi` without the add-on board. Each attempt takes 3.5 seconds then, and about 9 KB of memory that is
   not given back (ESP-IDF 5.5 and 6.1).
-- On ESP-IDF, Wi-Fi also needs the two components of [Tab5](#tab5-on-esp-idf), and this in `sdkconfig.defaults.esp32p4`:
-
-  ```ini
-  CONFIG_SLAVE_IDF_TARGET_ESP32C6=y
-  CONFIG_ESP_HOSTED_SDIO_RESET_ACTIVE_HIGH=y
-  CONFIG_ESP_HOSTED_SDIO_SLOT_1=y
-  CONFIG_ESP_HOSTED_PRIV_SDIO_PIN_CLK_SLOT_1=43
-  CONFIG_ESP_HOSTED_PRIV_SDIO_PIN_CMD_SLOT_1=44
-  CONFIG_ESP_HOSTED_PRIV_SDIO_PIN_D0_SLOT_1=45
-  CONFIG_ESP_HOSTED_PRIV_SDIO_PIN_D1_4BIT_BUS_SLOT_1=46
-  CONFIG_ESP_HOSTED_PRIV_SDIO_PIN_D2_4BIT_BUS_SLOT_1=47
-  CONFIG_ESP_HOSTED_PRIV_SDIO_PIN_D3_4BIT_BUS_SLOT_1=48
-  CONFIG_ESP_HOSTED_SDIO_GPIO_RESET_SLAVE=42
-  # ESP-IDF 6.1: or the memory is not enough to start
-  CONFIG_SPIRAM=y
-  CONFIG_ESP_HOSTED_DFLT_TASK_FROM_SPIRAM=y
-  CONFIG_ESP_HOSTED_MEMPOOL_PREFER_SPIRAM=y
-  ```
+- On ESP-IDF, Wi-Fi also needs the settings of [ESP32-P4 on ESP-IDF](#esp32-p4-on-esp-idf-tab5-corep4x).
 
 ### ESP32-C5 (2.4 GHz and 5 GHz)
 
@@ -411,9 +427,11 @@ CoreP4X では、先に PHY の電源を入れておく必要があります。[
 | ESP32-H2 のボード | 非対応 | 非対応 | - | - |
 | PC (Windows / macOS / Linux) | 非対応 | 非対応 | - | ビルドは通りますが、`begin()` と `syncTime()` は常に false を返します |
 
-### ESP-IDF で Tab5 を使う場合
+### ESP-IDF で ESP32-P4 を使う場合 (Tab5 / CoreP4X)
 
-ESP32-P4 自体には Wi-Fi が無く、隣にある ESP32-C6 で動きます (ESP-Hosted)。`idf_component.yml` に 2 つのコンポーネントが必要です。
+ESP32-P4 自体には Wi-Fi が無く、SDIO でつないだ ESP32-C6 が Wi-Fi を受け持ちます (ESP-Hosted)。Tab5 は ESP32-C6 を本体に
+載せています。CoreP4X の本体には載っていないので、**CoreP4X で Wi-Fi を使うには、ESP32-C6 を載せた増設ボードが必須です。**
+`idf_component.yml` に 2 つのコンポーネントが必要です。
 
 ```yaml
 dependencies:
@@ -427,11 +445,10 @@ dependencies:
       - if: "target == esp32p4"
 ```
 
-`sdkconfig.defaults.esp32p4` には次を書きます。
+設定は 2 つに分けます。ESP32-P4 の設定は `sdkconfig.defaults.esp32p4` に書きます。
 
 ```ini
 CONFIG_SLAVE_IDF_TARGET_ESP32C6=y
-CONFIG_ESP32P4_TAB5_C6_BOARD=y
 CONFIG_ESP_HOSTED_SDIO_RESET_ACTIVE_HIGH=y
 # ESP-IDF 6.1: 無いとメモリが足りずに起動しない
 CONFIG_SPIRAM=y
@@ -439,13 +456,45 @@ CONFIG_ESP_HOSTED_DFLT_TASK_FROM_SPIRAM=y
 CONFIG_ESP_HOSTED_MEMPOOL_PREFER_SPIRAM=y
 ```
 
-ESP-IDF 5.5 では、Component Manager 2.5 以上が必要です。
+ボードの設定は別のファイルに書き、その後に読ませます。Tab5 の ESP32-P4 は rev 3.00 より前、CoreP4X は rev 3.00 以降なので、
+片方向けのイメージはもう片方では起動しません。
+
+```ini
+# sdkconfig.tab5
+CONFIG_ESP32P4_SELECTS_REV_LESS_V3=y
+CONFIG_ESP32P4_REV_MIN_0=y
+CONFIG_ESP32P4_TAB5_C6_BOARD=y
+```
+
+```ini
+# sdkconfig.corep4x
+CONFIG_ESP32P4_SELECTS_REV_LESS_V3=n
+CONFIG_ESP_HOSTED_SDIO_SLOT_1=y
+CONFIG_ESP_HOSTED_PRIV_SDIO_PIN_CLK_SLOT_1=43
+CONFIG_ESP_HOSTED_PRIV_SDIO_PIN_CMD_SLOT_1=44
+CONFIG_ESP_HOSTED_PRIV_SDIO_PIN_D0_SLOT_1=45
+CONFIG_ESP_HOSTED_PRIV_SDIO_PIN_D1_4BIT_BUS_SLOT_1=46
+CONFIG_ESP_HOSTED_PRIV_SDIO_PIN_D2_4BIT_BUS_SLOT_1=47
+CONFIG_ESP_HOSTED_PRIV_SDIO_PIN_D3_4BIT_BUS_SLOT_1=48
+CONFIG_ESP_HOSTED_SDIO_GPIO_RESET_SLAVE=42
+```
+
+ボードごとにビルドディレクトリを分けてビルドします (ESP-IDF は `sdkconfig.defaults` の直後に `sdkconfig.defaults.esp32p4` を読み、
+その後にボードの設定を読みます)。
+
+```sh
+idf.py -B build_tab5 -DSDKCONFIG=build_tab5/sdkconfig -DIDF_TARGET=esp32p4 "-DSDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.tab5" build
+idf.py -B build_corep4x -DSDKCONFIG=build_corep4x/sdkconfig -DIDF_TARGET=esp32p4 "-DSDKCONFIG_DEFAULTS=sdkconfig.defaults;sdkconfig.corep4x" build
+```
+
+M5Unit-* ライブラリの ESP-IDF の example は、同じことを `-DM5_BOARD=tab5` / `-DM5_BOARD=corep4x` で行います。
+ESP-IDF 5.5 で esp_hosted を使うには、Component Manager 2.5 以上が必要です。
 
 ### CoreP4X
 
 - 有線 LAN の PHY は、電源を入れた直後はオフの共用 3.3 V 電源につながっています。`M5.begin()` がオンにします。M5Unified を
   使わない場合は、アプリケーション側でオンにしないと `begin()` が失敗します。`net.hpp` の `boardConfigCoreP4X()` を参照してください。
-- Wi-Fi には、ESP32-C6 を載せた増設ボードが必要です。増設ボードがあることをスケッチで指定しない限り、Wi-Fi は試しません。
+- Wi-Fi には、ESP32-C6 を載せた増設ボードが必須です。増設ボードがあることをスケッチで指定しない限り、Wi-Fi は試しません。
 
   ```cpp
   auto board     = net::boardConfig();  // M5Unified を使わない場合は boardConfigCoreP4X()
@@ -454,24 +503,7 @@ ESP-IDF 5.5 では、Component Manager 2.5 以上が必要です。
   ```
 
   増設ボードが無いときは `has_wifi` を設定しないでください。試すたびに 3.5 秒かかり、約 9 KB のメモリが戻りません (ESP-IDF 5.5 / 6.1)。
-- ESP-IDF の Wi-Fi には、[Tab5](#esp-idf-で-tab5-を使う場合) と同じ 2 つのコンポーネントと、`sdkconfig.defaults.esp32p4` の次の設定も必要です。
-
-  ```ini
-  CONFIG_SLAVE_IDF_TARGET_ESP32C6=y
-  CONFIG_ESP_HOSTED_SDIO_RESET_ACTIVE_HIGH=y
-  CONFIG_ESP_HOSTED_SDIO_SLOT_1=y
-  CONFIG_ESP_HOSTED_PRIV_SDIO_PIN_CLK_SLOT_1=43
-  CONFIG_ESP_HOSTED_PRIV_SDIO_PIN_CMD_SLOT_1=44
-  CONFIG_ESP_HOSTED_PRIV_SDIO_PIN_D0_SLOT_1=45
-  CONFIG_ESP_HOSTED_PRIV_SDIO_PIN_D1_4BIT_BUS_SLOT_1=46
-  CONFIG_ESP_HOSTED_PRIV_SDIO_PIN_D2_4BIT_BUS_SLOT_1=47
-  CONFIG_ESP_HOSTED_PRIV_SDIO_PIN_D3_4BIT_BUS_SLOT_1=48
-  CONFIG_ESP_HOSTED_SDIO_GPIO_RESET_SLAVE=42
-  # ESP-IDF 6.1: 無いとメモリが足りずに起動しない
-  CONFIG_SPIRAM=y
-  CONFIG_ESP_HOSTED_DFLT_TASK_FROM_SPIRAM=y
-  CONFIG_ESP_HOSTED_MEMPOOL_PREFER_SPIRAM=y
-  ```
+- ESP-IDF の Wi-Fi には、[ESP-IDF で ESP32-P4 を使う場合](#esp-idf-で-esp32-p4-を使う場合-tab5--corep4x) の設定も必要です。
 
 ### ESP32-C5 (2.4 GHz と 5 GHz)
 
