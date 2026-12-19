@@ -66,6 +66,10 @@
 #if !defined(M5UTILITY_TEST_NTP_IPV6)
 #define M5UTILITY_TEST_NTP_IPV6 ""
 #endif
+// "1": the CoreP4X has the add-on board for Wi-Fi (Stamp-AddOn C6 For P4)
+#if !defined(M5UTILITY_TEST_ADDON)
+#define M5UTILITY_TEST_ADDON ""
+#endif
 
 namespace net = m5::utility::net;
 using net::Mode;
@@ -83,6 +87,16 @@ const char* or_default(const char* const value, const char* const fallback)
 const char* const http_host      = or_default(M5UTILITY_TEST_HTTP_HOST, "m5stack.com");
 const char* const http_host_ipv6 = or_default(M5UTILITY_TEST_HTTP_HOST_IPV6, "www.google.com");
 const char* const ntp_ipv6       = or_default(M5UTILITY_TEST_NTP_IPV6, "2606:4700:f1::1");
+
+// begin() with the settings of the board, and with Wi-Fi on the add-on board of CoreP4X
+bool begin_net(const net::config_t& cfg)
+{
+    net::board_config_t board = net::boardConfig();
+    if (std::strcmp(M5UTILITY_TEST_ADDON, "1") == 0) {
+        board.has_wifi = true;
+    }
+    return net::begin(cfg, board);
+}
 
 net::config_t access_point_config()
 {
@@ -247,7 +261,7 @@ TEST(Net, InvalidConfig)
 {
     net::config_t cfg{};
     cfg.useAccessPoint(AP_SSID, "7 chars");
-    EXPECT_FALSE(net::begin(cfg));
+    EXPECT_FALSE(begin_net(cfg));
     expect_not_connected();
 }
 
@@ -260,7 +274,7 @@ TEST(Net, AlreadyInitialized)
     const esp_err_t loop = esp_event_loop_create_default();
     EXPECT_TRUE(loop == ESP_OK || loop == ESP_ERR_INVALID_STATE);
 
-    EXPECT_TRUE(net::begin(access_point_config()));
+    EXPECT_TRUE(begin_net(access_point_config()));
     expect_access_point();
     net::end();
 
@@ -273,7 +287,7 @@ TEST(Net, AlreadyInitialized)
 
 TEST(Net, AccessPoint)
 {
-    EXPECT_TRUE(net::begin(access_point_config()));
+    EXPECT_TRUE(begin_net(access_point_config()));
     expect_access_point();
     const auto end_at = m5::utility::millis();
     net::end();
@@ -282,15 +296,15 @@ TEST(Net, AccessPoint)
 
 TEST(Net, BeginTwice)
 {
-    EXPECT_TRUE(net::begin(access_point_config()));
-    EXPECT_TRUE(net::begin(access_point_config()));
+    EXPECT_TRUE(begin_net(access_point_config()));
+    EXPECT_TRUE(begin_net(access_point_config()));
     expect_access_point();
     net::end();
 }
 
 TEST(Net, EndResetsState)
 {
-    EXPECT_TRUE(net::begin(access_point_config()));
+    EXPECT_TRUE(begin_net(access_point_config()));
     net::end();
     expect_not_connected();
     net::end();
@@ -302,7 +316,7 @@ TEST(Net, EndThenBegin)
     constexpr int REPEAT{5};
     uint32_t after_first{}, after_last{};
     for (int i = 0; i < REPEAT; ++i) {
-        EXPECT_TRUE(net::begin(access_point_config())) << i;
+        EXPECT_TRUE(begin_net(access_point_config())) << i;
         net::end();
         m5::utility::delay(200);  // Let the idle task free what the deleted tasks used
         after_last = esp_get_free_heap_size();
@@ -323,7 +337,7 @@ TEST(Net, Station)
     char buf[16]{};
     for (int i = 0; i < 2; ++i) {
         const auto start_at = m5::utility::millis();
-        EXPECT_TRUE(net::begin(station_config())) << i;
+        EXPECT_TRUE(begin_net(station_config())) << i;
         M5_LOGI("Station: %lu ms", static_cast<unsigned long>(m5::utility::elapsedSince(start_at)));
         EXPECT_EQ(net::mode(), Mode::Station);
         EXPECT_TRUE(net::isConnected());
@@ -341,7 +355,7 @@ TEST(Net, StationIpv6)
     if (!has_test_network() || !has_ipv6_network()) {
         GTEST_SKIP() << "M5UTILITY_TEST_IPV6 is not 1";
     }
-    EXPECT_TRUE(net::begin(station_config()));
+    EXPECT_TRUE(begin_net(station_config()));
     // IPv4 is the default. IPv6 comes on its own, before or after that
     EXPECT_FALSE(is_ipv6(own_ip())) << own_ip();
     const auto start_at = m5::utility::millis();
@@ -372,13 +386,13 @@ TEST(Net, StationPrefersIpv6)
     cfg.prefer_ipv6   = true;
     for (int i = 0; i < 2; ++i) {
         const auto start_at = m5::utility::millis();
-        EXPECT_TRUE(net::begin(cfg)) << i;
+        EXPECT_TRUE(begin_net(cfg)) << i;
         M5_LOGI("Station with IPv6: %lu ms", static_cast<unsigned long>(m5::utility::elapsedSince(start_at)));
         EXPECT_TRUE(wait_for_ipv6()) << i;
         EXPECT_FALSE(is_ipv6(own_ip(net::Family::IPv4))) << i;
 
         // Nothing of it is left for the next connection
-        EXPECT_TRUE(net::begin(station_config())) << i;
+        EXPECT_TRUE(begin_net(station_config())) << i;
         EXPECT_FALSE(is_ipv6(own_ip())) << i;
         net::end();
         expect_not_connected();
@@ -395,7 +409,7 @@ uint8_t connect_with(const net::Band band, uint32_t& elapsed)
     net::config_t cfg   = station_config();
     cfg.wifi_band       = band;
     const auto start_at = m5::utility::millis();
-    const bool ok       = net::begin(cfg);
+    const bool ok       = begin_net(cfg);
     elapsed             = static_cast<uint32_t>(m5::utility::elapsedSince(start_at));
     wifi_ap_record_t ap{};
     const uint8_t channel = (ok && esp_wifi_sta_get_ap_info(&ap) == ESP_OK) ? ap.primary : 0;
@@ -443,7 +457,7 @@ TEST(Net, BandIsNotKept)
     cfg.useStation("M5Utility-no-such-network", "password");
     cfg.wifi_band          = net::Band::Only5GHz;
     cfg.station_timeout_ms = 3000;
-    EXPECT_TRUE(net::begin(cfg));
+    EXPECT_TRUE(begin_net(cfg));
     expect_access_point();
     wifi_band_mode_t mode{};
     EXPECT_EQ(esp_wifi_get_band_mode(&mode), ESP_OK);
@@ -458,7 +472,7 @@ TEST(Net, Prefer5GHzNotHoweverWeak)
     }
     net::config_t cfg = station_config();
     cfg.wifi_band     = net::Band::Prefer5GHz;
-    EXPECT_TRUE(net::begin(cfg));
+    EXPECT_TRUE(begin_net(cfg));
     wifi_config_t used{};
     EXPECT_EQ(esp_wifi_get_config(WIFI_IF_STA, &used), ESP_OK);
     EXPECT_EQ(used.sta.scan_method, WIFI_ALL_CHANNEL_SCAN);
@@ -473,7 +487,7 @@ TEST(Net, StationReachesInternet)
     if (!has_test_network()) {
         GTEST_SKIP() << "M5UTILITY_TEST_SSID is not set";
     }
-    EXPECT_TRUE(net::begin(station_config()));
+    EXPECT_TRUE(begin_net(station_config()));
     // Any reply of the server will do: it takes the name resolution and TCP to get one
     const std::string status = http_status_line(http_host);
     EXPECT_EQ(status.substr(0, 7), "HTTP/1.") << status;
@@ -487,7 +501,7 @@ TEST(Net, ReachesInternetOverIpv6)
     }
     net::config_t cfg = station_config();
     cfg.prefer_ipv6   = true;
-    EXPECT_TRUE(net::begin(cfg));
+    EXPECT_TRUE(begin_net(cfg));
     EXPECT_TRUE(wait_for_ipv6());
     const std::string status = http_status_line(http_host_ipv6, AF_INET6);
     EXPECT_EQ(status.substr(0, 7), "HTTP/1.") << status;
@@ -499,13 +513,13 @@ TEST(Net, StoredStation)
     if (!has_test_network()) {
         GTEST_SKIP() << "M5UTILITY_TEST_SSID is not set";
     }
-    EXPECT_TRUE(net::begin(station_config()));
+    EXPECT_TRUE(begin_net(station_config()));
     net::end();
 
     // An empty SSID uses the config that the connection above has stored
     net::config_t cfg{};
     cfg.useStation("", "");
-    EXPECT_TRUE(net::begin(cfg));
+    EXPECT_TRUE(begin_net(cfg));
     EXPECT_EQ(net::mode(), Mode::Station);
     net::end();
 }
@@ -516,7 +530,7 @@ TEST(Net, StoredConfigIsKept)
         GTEST_SKIP() << "M5UTILITY_TEST_SSID is not set";
     }
     // A stored config of the application's own: a scan of all the channels
-    EXPECT_TRUE(net::begin(station_config()));
+    EXPECT_TRUE(begin_net(station_config()));
     wifi_config_t stored{};
     EXPECT_EQ(esp_wifi_get_config(WIFI_IF_STA, &stored), ESP_OK);
     stored.sta.scan_method = WIFI_ALL_CHANNEL_SCAN;
@@ -526,14 +540,14 @@ TEST(Net, StoredConfigIsKept)
     // No band is asked for: the stored config is used as it is
     net::config_t cfg{};
     cfg.useStation("", "");
-    EXPECT_TRUE(net::begin(cfg));
+    EXPECT_TRUE(begin_net(cfg));
     wifi_config_t used{};
     EXPECT_EQ(esp_wifi_get_config(WIFI_IF_STA, &used), ESP_OK);
     EXPECT_EQ(used.sta.scan_method, WIFI_ALL_CHANNEL_SCAN);
     net::end();
 
     // Back to the usual config for the other tests
-    EXPECT_TRUE(net::begin(station_config()));
+    EXPECT_TRUE(begin_net(station_config()));
     net::end();
 }
 
@@ -544,8 +558,8 @@ TEST(Net, SwitchAtOnce)
     }
     // Without a pause in between, the next start must not overtake the previous one
     for (int i = 0; i < 3; ++i) {
-        EXPECT_TRUE(net::begin(access_point_config())) << i;
-        EXPECT_TRUE(net::begin(station_config())) << i;
+        EXPECT_TRUE(begin_net(access_point_config())) << i;
+        EXPECT_TRUE(begin_net(station_config())) << i;
         EXPECT_EQ(net::mode(), Mode::Station) << i;
     }
     net::end();
@@ -554,7 +568,7 @@ TEST(Net, SwitchAtOnce)
 TEST(Net, NoStoredStation)
 {
     // Forget the stored config. The driver has to be running for that
-    EXPECT_TRUE(net::begin(access_point_config()));
+    EXPECT_TRUE(begin_net(access_point_config()));
     EXPECT_EQ(esp_wifi_restore(), ESP_OK);
     const auto end_at = m5::utility::millis();
     net::end();
@@ -562,8 +576,9 @@ TEST(Net, NoStoredStation)
 
     net::config_t cfg{};
     cfg.useStation("", "");
+    cfg.ethernet        = false;  // Without a cable, CoreP4X would wait for the link first
     const auto start_at = m5::utility::millis();
-    EXPECT_FALSE(net::begin(cfg));
+    EXPECT_FALSE(begin_net(cfg));
     EXPECT_LT(m5::utility::elapsedSince(start_at), 3000U) << "there is nothing to wait for";
     expect_not_connected();
 }
@@ -575,7 +590,7 @@ TEST(Net, NoTimeForTheStation)
     cfg.useStation("M5Utility-no-such-network", "password");
     cfg.station_timeout_ms = 0;
     for (int i = 0; i < 5; ++i) {
-        EXPECT_TRUE(net::begin(cfg)) << i;
+        EXPECT_TRUE(begin_net(cfg)) << i;
         expect_access_point();
     }
     net::end();
@@ -588,13 +603,13 @@ TEST(Net, WifiAlreadyInUse)
     esp_netif_t* netif = esp_netif_create_default_wifi_sta();
     net::config_t cfg  = access_point_config();
     cfg.useStation("M5Utility-no-such-network", "password");
-    EXPECT_FALSE(net::begin(cfg));
+    EXPECT_FALSE(begin_net(cfg));
     expect_not_connected();
     EXPECT_EQ(esp_netif_get_handle_from_ifkey("WIFI_STA_DEF"), netif) << "left to the application";
     esp_netif_destroy_default_wifi(netif);
 
     // Usable again after that
-    EXPECT_TRUE(net::begin(access_point_config()));
+    EXPECT_TRUE(begin_net(access_point_config()));
     net::end();
 }
 
@@ -605,7 +620,7 @@ TEST(Net, WrongSsidFallsBackToAccessPoint)
     cfg.station_timeout_ms = 5000;
 
     const auto start_at = m5::utility::millis();
-    EXPECT_TRUE(net::begin(cfg));
+    EXPECT_TRUE(begin_net(cfg));
     EXPECT_LT(m5::utility::elapsedSince(start_at), 15000U);
     expect_access_point();
     net::end();
@@ -625,7 +640,7 @@ TEST(Ntp, InvalidArguments)
 
 TEST(Ntp, AccessPointFailsAtOnce)
 {
-    EXPECT_TRUE(net::begin(access_point_config()));
+    EXPECT_TRUE(begin_net(access_point_config()));
     const auto start_at = m5::utility::millis();
     EXPECT_FALSE(net::syncTime(net::NTP_SERVERS_JP, net::NTP_SERVER_COUNT));
     EXPECT_LT(m5::utility::elapsedSince(start_at), 100U);
@@ -662,7 +677,7 @@ TEST(Ntp, Sync)
     if (!has_test_network()) {
         GTEST_SKIP() << "M5UTILITY_TEST_SSID is not set";
     }
-    EXPECT_TRUE(net::begin(station_config()));
+    EXPECT_TRUE(begin_net(station_config()));
     // Twice, each time from a wrong clock
     for (int i = 0; i < 2; ++i) {
         set_clock(1000);
@@ -679,7 +694,7 @@ TEST(Ntp, FirstServerDoesNotAnswer)
     }
     // The same as a reply that gets lost, which happens with UDP: it must not use up the whole time
     const char* const servers[]{NO_SERVER[0], "time.cloudflare.com", "ntp.nict.jp"};
-    EXPECT_TRUE(net::begin(station_config()));
+    EXPECT_TRUE(begin_net(station_config()));
     set_clock(1000);
     EXPECT_TRUE(net::syncTime(servers, 3));
     EXPECT_GT(time(nullptr), EPOCH_2026);
@@ -693,7 +708,7 @@ TEST(Ntp, StartsAtRandom)
     }
     // When the one that does not answer comes first, it takes 1.5 seconds more
     const char* const servers[]{NO_SERVER[0], "time.cloudflare.com"};
-    EXPECT_TRUE(net::begin(station_config()));
+    EXPECT_TRUE(begin_net(station_config()));
     int fast{}, slow{};
     for (int i = 0; i < 10; ++i) {
         const auto start_at = m5::utility::millis();
@@ -711,7 +726,7 @@ TEST(Ntp, Timeout)
     if (!has_test_network()) {
         GTEST_SKIP() << "M5UTILITY_TEST_SSID is not set";
     }
-    EXPECT_TRUE(net::begin(station_config()));
+    EXPECT_TRUE(begin_net(station_config()));
     set_clock(1000);
     wait_calls          = 0;
     last_wait           = 0;
@@ -742,7 +757,7 @@ TEST(Ntp, DnsServerOverwritten)
     const bool advertised = std::strcmp(M5UTILITY_TEST_IPV6_INTERNET, "1") == 0;
     // As a router advertisement does it, with a server that does not answer (2001:db8::/32 is for documentation)
     const ip_addr_t silent = server_address("2001:db8::1");
-    EXPECT_TRUE(net::begin(station_config()));
+    EXPECT_TRUE(begin_net(station_config()));
     const std::string router = dns_server(0);
     EXPECT_FALSE(is_ipv6(router)) << router;
     constexpr int REPEAT{3};
@@ -769,7 +784,7 @@ TEST(Ntp, FirstDnsServerDoesNotAnswer)
         GTEST_SKIP() << "M5UTILITY_TEST_IPV6 is not 1";
     }
     // Both families, and the first server does not answer (TEST-NET-1): lwIP turns to the next one after 7 seconds
-    EXPECT_TRUE(net::begin(station_config()));
+    EXPECT_TRUE(begin_net(station_config()));
     EXPECT_TRUE(wait_for_ipv6_address());
     const ip_addr_t silent = server_address("192.0.2.1");
     const ip_addr_t router = *dns_getserver(0);
@@ -792,7 +807,7 @@ TEST(Ntp, Ipv4Lost)
         GTEST_SKIP() << "M5UTILITY_TEST_IPV6 is not 1";
     }
     // As if the DHCP lease had run out: the DNS server of IPv4 cannot be reached then, and is not put first again
-    EXPECT_TRUE(net::begin(station_config()));
+    EXPECT_TRUE(begin_net(station_config()));
     EXPECT_TRUE(wait_for_ipv6_address());
     const std::string router = dns_server(0);
     EXPECT_EQ(esp_event_post(IP_EVENT, IP_EVENT_STA_LOST_IP, nullptr, 0, portMAX_DELAY), ESP_OK);
@@ -812,7 +827,7 @@ TEST(Ntp, DnsServerOfTheApplication)
     const bool advertised  = std::strcmp(M5UTILITY_TEST_IPV6_INTERNET, "1") == 0;  // As above
     const ip_addr_t own    = server_address("1.1.1.1");
     const ip_addr_t silent = server_address("2001:db8::1");
-    EXPECT_TRUE(net::begin(station_config()));
+    EXPECT_TRUE(begin_net(station_config()));
     constexpr int REPEAT{3};
     int untouched{};
     for (int i = 0; i < REPEAT; ++i) {
@@ -855,7 +870,7 @@ TEST(Ntp, Ipv4OnlyServer)
     if (!has_test_network() || !has_ipv6_network()) {
         GTEST_SKIP() << "M5UTILITY_TEST_IPV6 is not 1";
     }
-    EXPECT_TRUE(net::begin(prefer_ipv6_config()));
+    EXPECT_TRUE(begin_net(prefer_ipv6_config()));
     EXPECT_TRUE(wait_for_ipv6());
     // It has no IPv6 address, which the DNS server says at once
     uint32_t elapsed{};
@@ -877,14 +892,14 @@ TEST(Ntp, FallsBackToIpv4)
     }
     // A router in such a network can leave the IPv6 addresses out of its answers
     const ip_addr_t public_dns = server_address("1.1.1.1");
-    EXPECT_TRUE(net::begin(prefer_ipv6_config()));
+    EXPECT_TRUE(begin_net(prefer_ipv6_config()));
     EXPECT_TRUE(wait_for_ipv6());
     dns_setserver(0, &public_dns);
     EXPECT_GE(sync_with("ntp.nict.jp"), 1500U) << "asked over IPv6 first";
     net::end();
 
     // Not with the default
-    EXPECT_TRUE(net::begin(station_config()));
+    EXPECT_TRUE(begin_net(station_config()));
     dns_setserver(0, &public_dns);
     uint32_t elapsed{};
     for (int i = 0; i < 3 && (elapsed == 0 || elapsed >= 1500); ++i) {
@@ -901,7 +916,7 @@ TEST(Ntp, Ipv6Literal)
     if (!has_test_network() || !has_ipv6_network()) {
         GTEST_SKIP() << "M5UTILITY_TEST_IPV6 is not 1";
     }
-    EXPECT_TRUE(net::begin(prefer_ipv6_config()));
+    EXPECT_TRUE(begin_net(prefer_ipv6_config()));
     const auto start_at = m5::utility::millis();
     EXPECT_EQ(sync_with("2001:db8::1", 3000), 0U) << "nobody answers there";
     const auto elapsed = m5::utility::elapsedSince(start_at);
@@ -917,7 +932,7 @@ TEST(Ntp, OverIpv6)
     }
     // An address, so that it cannot fall back to IPv4
     for (const auto& cfg : {station_config(), prefer_ipv6_config()}) {
-        EXPECT_TRUE(net::begin(cfg));
+        EXPECT_TRUE(begin_net(cfg));
         const auto start_at = m5::utility::millis();
         while (own_ip(net::Family::IPv6).empty() && !m5::utility::hasElapsed(start_at, 10000)) {
             m5::utility::delay(100);
@@ -934,7 +949,7 @@ TEST(Ntp, KeepsTimeZone)
     }
     setenv("TZ", "JST-9", 1);
     tzset();
-    EXPECT_TRUE(net::begin(station_config()));
+    EXPECT_TRUE(begin_net(station_config()));
     EXPECT_TRUE(net::syncTime(net::NTP_SERVERS_JP, net::NTP_SERVER_COUNT));
     net::end();
 
@@ -957,7 +972,7 @@ TEST(Ethernet, Connected)
     uint32_t heap{};
     for (int i = 0; i < 4; ++i) {
         const auto start_at = m5::utility::millis();
-        EXPECT_TRUE(net::begin(cfg)) << i;
+        EXPECT_TRUE(begin_net(cfg)) << i;
         M5_LOGI("Ethernet: %lu ms", static_cast<unsigned long>(m5::utility::elapsedSince(start_at)));
         char buf[16]{};
         EXPECT_EQ(net::mode(), Mode::Ethernet) << i;
@@ -984,7 +999,7 @@ TEST(Ethernet, PrefersIpv6)
     cfg.prefer_ipv6 = true;
     for (int i = 0; i < 2; ++i) {
         const auto start_at = m5::utility::millis();
-        EXPECT_TRUE(net::begin(cfg)) << i;
+        EXPECT_TRUE(begin_net(cfg)) << i;
         M5_LOGI("Ethernet with IPv6: %lu ms", static_cast<unsigned long>(m5::utility::elapsedSince(start_at)));
         EXPECT_EQ(net::mode(), Mode::Ethernet) << i;
         EXPECT_TRUE(wait_for_ipv6()) << i;
@@ -993,7 +1008,7 @@ TEST(Ethernet, PrefersIpv6)
         EXPECT_FALSE(is_ipv6(ipv4)) << i;
 
         // Nothing of it is left for the next connection
-        EXPECT_TRUE(net::begin(net::config_t{})) << i;
+        EXPECT_TRUE(begin_net(net::config_t{})) << i;
         EXPECT_FALSE(is_ipv6(own_ip())) << i;
         net::end();
         expect_not_connected();
@@ -1006,7 +1021,7 @@ TEST(Ethernet, ReachesInternet)
     if (std::string(M5UTILITY_TEST_LAN_CABLE) != "1") {
         GTEST_SKIP() << "M5UTILITY_TEST_LAN_CABLE is not 1";
     }
-    EXPECT_TRUE(net::begin(net::config_t{}));
+    EXPECT_TRUE(begin_net(net::config_t{}));
     const std::string status = http_status_line(http_host);
     EXPECT_EQ(status.substr(0, 7), "HTTP/1.") << status;
     set_clock(1000);
@@ -1022,7 +1037,7 @@ TEST(Ethernet, ReachesInternetOverIpv6)
     }
     net::config_t cfg{};
     cfg.prefer_ipv6 = true;
-    EXPECT_TRUE(net::begin(cfg));
+    EXPECT_TRUE(begin_net(cfg));
     EXPECT_EQ(net::mode(), Mode::Ethernet);
     EXPECT_TRUE(wait_for_ipv6());
     // An AAAA record and an IPv6 socket: it cannot fall back to IPv4
@@ -1041,10 +1056,10 @@ TEST(Ethernet, NoAddressInTime)
     // The same as a cable to something without a DHCP server
     net::config_t cfg{};
     cfg.ethernet_ip_timeout_ms = 1;
-    EXPECT_FALSE(net::begin(cfg));
+    EXPECT_FALSE(begin_net(cfg));
     expect_not_connected();
     // A failure does not get in the way of the next one
-    EXPECT_TRUE(net::begin(net::config_t{}));
+    EXPECT_TRUE(begin_net(net::config_t{}));
     EXPECT_EQ(net::mode(), Mode::Ethernet);
     net::end();
 }
@@ -1059,7 +1074,7 @@ TEST(Ethernet, NoCable)
     cfg.useStation("M5Utility-no-such-ap", "m5utility");
     for (int i = 0; i < 2; ++i) {
         const auto start_at = m5::utility::millis();
-        EXPECT_FALSE(net::begin(cfg));
+        EXPECT_FALSE(begin_net(cfg));
         const auto elapsed = m5::utility::elapsedSince(start_at);
         EXPECT_GE(elapsed, cfg.ethernet_link_timeout_ms);
         EXPECT_LT(elapsed, cfg.ethernet_link_timeout_ms + 2000U);
