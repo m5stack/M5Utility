@@ -52,6 +52,21 @@
 #define M5UTILITY_TEST_IPV6_INTERNET ""
 #endif
 
+// The servers that the tests reach on the Internet. Empty for the default in brackets.
+// Set them where the default cannot be reached (www.google.com from mainland China, say)
+// A host name for HTTP over IPv4 [m5stack.com]
+#if !defined(M5UTILITY_TEST_HTTP_HOST)
+#define M5UTILITY_TEST_HTTP_HOST ""
+#endif
+// A host name for HTTP over IPv6: it needs an AAAA record [www.google.com]
+#if !defined(M5UTILITY_TEST_HTTP_HOST_IPV6)
+#define M5UTILITY_TEST_HTTP_HOST_IPV6 ""
+#endif
+// The IPv6 address of an NTP server [2606:4700:f1::1, time.cloudflare.com]
+#if !defined(M5UTILITY_TEST_NTP_IPV6)
+#define M5UTILITY_TEST_NTP_IPV6 ""
+#endif
+
 namespace net = m5::utility::net;
 using net::Mode;
 
@@ -59,6 +74,15 @@ namespace {
 
 constexpr char AP_SSID[]{"M5Utility-test"};
 constexpr char AP_PASS[]{"m5utility"};
+
+const char* or_default(const char* const value, const char* const fallback)
+{
+    return value[0] ? value : fallback;
+}
+
+const char* const http_host      = or_default(M5UTILITY_TEST_HTTP_HOST, "m5stack.com");
+const char* const http_host_ipv6 = or_default(M5UTILITY_TEST_HTTP_HOST_IPV6, "www.google.com");
+const char* const ntp_ipv6       = or_default(M5UTILITY_TEST_NTP_IPV6, "2606:4700:f1::1");
 
 net::config_t access_point_config()
 {
@@ -451,7 +475,7 @@ TEST(Net, StationReachesInternet)
     }
     EXPECT_TRUE(net::begin(station_config()));
     // Any reply of the server will do: it takes the name resolution and TCP to get one
-    const std::string status = http_status_line("m5stack.com");
+    const std::string status = http_status_line(http_host);
     EXPECT_EQ(status.substr(0, 7), "HTTP/1.") << status;
     net::end();
 }
@@ -465,7 +489,7 @@ TEST(Net, ReachesInternetOverIpv6)
     cfg.prefer_ipv6   = true;
     EXPECT_TRUE(net::begin(cfg));
     EXPECT_TRUE(wait_for_ipv6());
-    const std::string status = http_status_line("www.google.com", AF_INET6);
+    const std::string status = http_status_line(http_host_ipv6, AF_INET6);
     EXPECT_EQ(status.substr(0, 7), "HTTP/1.") << status;
     net::end();
 }
@@ -891,14 +915,14 @@ TEST(Ntp, OverIpv6)
     if (!has_test_network() || std::strcmp(M5UTILITY_TEST_IPV6_INTERNET, "1") != 0) {
         GTEST_SKIP() << "M5UTILITY_TEST_IPV6_INTERNET is not 1";
     }
-    // time.cloudflare.com as an address, so that it cannot fall back to IPv4
+    // An address, so that it cannot fall back to IPv4
     for (const auto& cfg : {station_config(), prefer_ipv6_config()}) {
         EXPECT_TRUE(net::begin(cfg));
         const auto start_at = m5::utility::millis();
         while (own_ip(net::Family::IPv6).empty() && !m5::utility::hasElapsed(start_at, 10000)) {
             m5::utility::delay(100);
         }
-        EXPECT_GT(sync_with("2606:4700:f1::1"), 0U);
+        EXPECT_GT(sync_with(ntp_ipv6), 0U);
         net::end();
     }
 }
@@ -983,7 +1007,7 @@ TEST(Ethernet, ReachesInternet)
         GTEST_SKIP() << "M5UTILITY_TEST_LAN_CABLE is not 1";
     }
     EXPECT_TRUE(net::begin(net::config_t{}));
-    const std::string status = http_status_line("m5stack.com");
+    const std::string status = http_status_line(http_host);
     EXPECT_EQ(status.substr(0, 7), "HTTP/1.") << status;
     set_clock(1000);
     EXPECT_TRUE(net::syncTime(net::NTP_SERVERS_JP, net::NTP_SERVER_COUNT));
