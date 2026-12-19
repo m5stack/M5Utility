@@ -1015,6 +1015,24 @@ TEST(Ethernet, ReachesInternet)
     net::end();
 }
 
+TEST(Ethernet, ReachesInternetOverIpv6)
+{
+    if (std::string(M5UTILITY_TEST_LAN_CABLE) != "1" || std::strcmp(M5UTILITY_TEST_IPV6_INTERNET, "1") != 0) {
+        GTEST_SKIP() << "M5UTILITY_TEST_LAN_CABLE or M5UTILITY_TEST_IPV6_INTERNET is not 1";
+    }
+    net::config_t cfg{};
+    cfg.prefer_ipv6 = true;
+    EXPECT_TRUE(net::begin(cfg));
+    EXPECT_EQ(net::mode(), Mode::Ethernet);
+    EXPECT_TRUE(wait_for_ipv6());
+    // An AAAA record and an IPv6 socket: it cannot fall back to IPv4
+    const std::string status = http_status_line(http_host_ipv6, AF_INET6);
+    EXPECT_EQ(status.substr(0, 7), "HTTP/1.") << status;
+    // An address, so that it cannot fall back to IPv4
+    EXPECT_GT(sync_with(ntp_ipv6), 0U);
+    net::end();
+}
+
 TEST(Ethernet, NoAddressInTime)
 {
     if (std::string(M5UTILITY_TEST_LAN_CABLE) != "1") {
