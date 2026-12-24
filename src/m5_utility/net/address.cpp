@@ -67,6 +67,39 @@ namespace utility {
 namespace net {
 namespace detail {
 
+bool parse_ipv4(const char* text, uint32_t& address)
+{
+    if (!text) {
+        return false;
+    }
+    uint8_t b[4]{};
+    const char* p = text;
+    for (int i = 0; i < 4; ++i) {
+        if (i > 0 && *p++ != '.') {
+            return false;
+        }
+        if (*p < '0' || *p > '9' || (p[0] == '0' && p[1] >= '0' && p[1] <= '9')) {
+            return false;  // A leading zero means octal to inet_aton()
+        }
+        unsigned value{};
+        for (int digits = 0; *p >= '0' && *p <= '9'; ++p) {
+            if (++digits > 3) {
+                return false;
+            }
+            value = value * 10 + static_cast<unsigned>(*p - '0');
+        }
+        if (value > 255) {
+            return false;
+        }
+        b[i] = static_cast<uint8_t>(value);
+    }
+    if (*p) {
+        return false;
+    }
+    std::memcpy(&address, b, sizeof(address));
+    return true;
+}
+
 bool format_ip(char* buf, const size_t len, const uint32_t addr)
 {
     if (!buf || len == 0) {

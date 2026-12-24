@@ -15,6 +15,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cstring>
+#include <mutex>
 
 #include <esp_event.h>
 #include <esp_netif.h>
@@ -51,8 +52,9 @@ constexpr bool KEEP_DRIVER{true};
 constexpr bool KEEP_DRIVER{false};
 #endif
 
-// Used by begin()/end() only
+// Used by begin()/end(), and by ip() of the access point under netif_mutex
 esp_netif_t* wifi_netif{};
+std::mutex netif_mutex;  // ip() reads the interface, end() destroys it
 esp_event_handler_instance_t wifi_handler{};
 esp_event_handler_instance_t ip_handler{};
 bool driver_initialized{};
@@ -295,6 +297,26 @@ bool start_station(const config_t& cfg, const board_config_t& board)
 
 #if M5UTILITY_NET_HAS_IPV4
 
+// The address and the gateway, with the DHCP server stopped around the change
+bool set_access_point_address(const char* text)
+{
+    uint32_t address{};
+    if (!m5::utility::net::detail::parse_ipv4(text, address)) {
+        return false;
+    }
+    esp_netif_ip_info_t info{};
+    info.ip.addr      = address;
+    info.gw.addr      = address;
+    info.netmask.addr = esp_netif_htonl(0xFFFFFF00U);
+    const esp_err_t stopped_dhcps = esp_netif_dhcps_stop(wifi_netif);
+    if (stopped_dhcps != ESP_OK && stopped_dhcps != ESP_ERR_ESP_NETIF_DHCP_ALREADY_STOPPED) {
+        succeeded(stopped_dhcps, "esp_netif_dhcps_stop");
+        return false;
+    }
+    return succeeded(esp_netif_set_ip_info(wifi_netif, &info), "esp_netif_set_ip_info") &&
+           succeeded(esp_netif_dhcps_start(wifi_netif), "esp_netif_dhcps_start");
+}
+
 bool start_access_point(const config_t& cfg, const board_config_t& board)
 {
     if (!initialize_driver(WIFI_MODE_AP, board) || !allow_2_4ghz()) {
@@ -315,8 +337,24 @@ bool start_access_point(const config_t& cfg, const board_config_t& board)
         M5_LIB_LOGE("The access point did not start");
         return false;
     }
+    if (cfg.access_point_address[0]) {
+        if (!set_access_point_address(cfg.access_point_address) ||
+            esp_netif_get_ip_info(wifi_netif, &info) != ESP_OK) {
+            M5_LIB_LOGE("Access point: cannot set the address %s", cfg.access_point_address);
+            return false;
+        }
+    }
     addresses.setIpv4(info.ip.addr);
     return true;
+}
+
+void refresh_access_point_ip()
+{
+    std::lock_guard<std::mutex> lock(netif_mutex);
+    esp_netif_ip_info_t info{};
+    if (wifi_netif && esp_netif_get_ip_info(wifi_netif, &info) == ESP_OK) {
+        addresses.setIpv4(info.ip.addr);
+    }
 }
 
 #else
@@ -325,6 +363,10 @@ bool start_access_point(const config_t&, const board_config_t&)
 {
     M5_LIB_LOGE("An access point needs IPv4 (CONFIG_LWIP_IPV4)");
     return false;
+}
+
+void refresh_access_point_ip()
+{
 }
 
 #endif
@@ -361,9 +403,12 @@ void stop_wifi()
         driver_initialized = false;
     }
     stop_dhcp6();
-    if (wifi_netif) {
-        esp_netif_destroy_default_wifi(wifi_netif);
-        wifi_netif = nullptr;
+    {
+        std::lock_guard<std::mutex> lock(netif_mutex);
+        if (wifi_netif) {
+            esp_netif_destroy_default_wifi(wifi_netif);
+            wifi_netif = nullptr;
+        }
     }
     addresses.clear();
 }
@@ -410,6 +455,10 @@ bool is_station_connected()
 bool wifi_ip(char*, const size_t, const Family, const bool)
 {
     return false;
+}
+
+void refresh_access_point_ip()
+{
 }
 
 uint8_t wifi_clients()

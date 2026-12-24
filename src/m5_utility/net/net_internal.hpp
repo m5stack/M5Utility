@@ -133,6 +133,7 @@ Mode try_in_order(const config_t& cfg, const board_config_t& board, const driver
 
 // address.cpp
 bool format_ip(char* buf, const size_t len, const uint32_t addr);  // addr is in network byte order
+bool parse_ipv4(const char* text, uint32_t& address);  // Dotted decimal only. address is in network byte order
 
 struct ipv6_t {
     uint8_t bytes[16];  // Network byte order
@@ -241,6 +242,8 @@ void stop_dhcp6();  // Before the interface goes away
 // wifi.cpp
 bool start_station(const config_t& cfg, const board_config_t& board);
 bool start_access_point(const config_t& cfg, const board_config_t& board);
+// The application can change the address of the access point with the API of ESP-IDF: read it again
+void refresh_access_point_ip();
 void stop_wifi();
 bool is_station_connected();
 bool wifi_ip(char* buf, const size_t len, const Family family, const bool prefer_ipv6);

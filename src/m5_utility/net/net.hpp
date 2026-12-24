@@ -121,6 +121,8 @@ struct config_t {
     uint8_t access_point_channel{1};
     uint8_t access_point_max_clients{4};
     ///@}
+    //! Set by setAccessPointAddress(). Empty for the default of ESP-IDF (192.168.4.1)
+    char access_point_address[17]{};
 
     /*!
       @brief Try to connect as a Wi-Fi station
@@ -138,6 +140,12 @@ struct config_t {
      */
     void useAccessPoint(const char* ssid, const char* password, const uint8_t channel = 1,
                         const uint8_t max_clients = 4);
+    /*!
+      @brief The IPv4 address of the access point, instead of 192.168.4.1 of ESP-IDF
+      @param address Such as "10.10.0.1". The netmask is 255.255.255.0, and the stations get their addresses from the
+      same /24. Null or empty for the default
+     */
+    void setAccessPointAddress(const char* address);
 };
 
 /*!

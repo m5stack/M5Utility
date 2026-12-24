@@ -16,6 +16,7 @@
 #include <esp_netif.h>
 #include <esp_wifi.h>
 #include <lwip/dns.h>
+#include <lwip/ip4_addr.h>
 #include <lwip/netdb.h>
 #include <lwip/sockets.h>
 #include <nvs.h>
@@ -623,6 +624,53 @@ TEST(Net, WrongSsidFallsBackToAccessPoint)
     EXPECT_TRUE(begin_net(cfg));
     EXPECT_LT(m5::utility::elapsedSince(start_at), 15000U);
     expect_access_point();
+    net::end();
+}
+
+TEST(Net, AccessPointAddress)
+{
+    char buf[16]{};
+    net::config_t cfg = access_point_config();
+    cfg.setAccessPointAddress("10.10.0.1");
+    EXPECT_TRUE(begin_net(cfg));
+    EXPECT_EQ(net::mode(), Mode::AccessPoint);
+    EXPECT_TRUE(net::ip(buf, sizeof(buf)));
+    EXPECT_STREQ(buf, "10.10.0.1");
+    esp_netif_ip_info_t info{};
+    EXPECT_EQ(esp_netif_get_ip_info(esp_netif_get_handle_from_ifkey("WIFI_AP_DEF"), &info), ESP_OK);
+    EXPECT_EQ(info.gw.addr, info.ip.addr);
+    EXPECT_EQ(info.netmask.addr, esp_netif_htonl(0xFFFFFF00U));
+    net::end();
+
+    // Also when the station cannot connect
+    cfg.useStation("M5Utility-no-such-network", "password");
+    cfg.station_timeout_ms = 0;
+    EXPECT_TRUE(begin_net(cfg));
+    EXPECT_TRUE(net::ip(buf, sizeof(buf)));
+    EXPECT_STREQ(buf, "10.10.0.1");
+    net::end();
+
+    // Not kept for the next begin()
+    EXPECT_TRUE(begin_net(access_point_config()));
+    expect_access_point();
+    net::end();
+}
+
+TEST(Net, AccessPointAddressChangedByTheApplication)
+{
+    EXPECT_TRUE(begin_net(access_point_config()));
+    esp_netif_t* netif = esp_netif_get_handle_from_ifkey("WIFI_AP_DEF");
+    esp_netif_ip_info_t info{};
+    IP4_ADDR(&info.ip, 10, 20, 0, 1);
+    IP4_ADDR(&info.gw, 10, 20, 0, 1);
+    IP4_ADDR(&info.netmask, 255, 255, 255, 0);
+    esp_netif_dhcps_stop(netif);
+    EXPECT_EQ(esp_netif_set_ip_info(netif, &info), ESP_OK);
+    EXPECT_EQ(esp_netif_dhcps_start(netif), ESP_OK);
+
+    char buf[16]{};
+    EXPECT_TRUE(net::ip(buf, sizeof(buf)));
+    EXPECT_STREQ(buf, "10.20.0.1") << "follows the interface";
     net::end();
 }
 

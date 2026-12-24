@@ -35,6 +35,7 @@ using m5::utility::net::detail::Ipv6Kind;
 using m5::utility::net::detail::is_complete;
 using m5::utility::net::detail::is_kiss_of_death;
 using m5::utility::net::detail::is_valid_config;
+using m5::utility::net::detail::parse_ipv4;
 using m5::utility::net::detail::NTP_PACKET_SIZE;
 using m5::utility::net::detail::parse_ntp_reply;
 using m5::utility::net::detail::progress_t;
@@ -192,6 +193,49 @@ TEST(NetConfig, AccessPointLimits)
     EXPECT_TRUE(valid(1, 1));
     EXPECT_TRUE(valid(1, 10));
     EXPECT_FALSE(valid(1, 11));
+}
+
+TEST(NetConfig, AccessPointAddress)
+{
+    auto valid = [](const char* address) {
+        config_t cfg{};
+        cfg.useAccessPoint("ssid", "password");
+        cfg.setAccessPointAddress(address);
+        return is_valid_config(cfg);
+    };
+    // Empty for the default of ESP-IDF
+    EXPECT_TRUE(valid(nullptr));
+    EXPECT_TRUE(valid(""));
+    EXPECT_TRUE(valid("10.10.0.1"));
+    EXPECT_TRUE(valid("172.16.0.1"));
+    EXPECT_TRUE(valid("192.168.100.254"));
+    // Not an address of a host in its /24
+    EXPECT_FALSE(valid("10.10.0.0"));
+    EXPECT_FALSE(valid("10.10.0.255"));
+    EXPECT_FALSE(valid("0.1.2.3"));
+    EXPECT_FALSE(valid("127.0.0.1"));
+    EXPECT_FALSE(valid("224.0.0.1"));
+    EXPECT_FALSE(valid("255.255.255.254"));
+    // Not an address
+    EXPECT_FALSE(valid("10.10.0"));
+    EXPECT_FALSE(valid("10.10.0.1.1"));
+    EXPECT_FALSE(valid("10.10.0.256"));
+    EXPECT_FALSE(valid("10.10.0.x"));
+    EXPECT_FALSE(valid("10..0.1"));
+    EXPECT_FALSE(valid(" 10.10.0.1"));
+    EXPECT_FALSE(valid("10.10.0.1 "));
+    EXPECT_FALSE(valid("010.10.0.1")) << "a leading zero is octal elsewhere";
+    EXPECT_FALSE(valid("10.10.0.1000000000"));
+
+    // Kept over useAccessPoint(), and not checked without an access point
+    config_t cfg{};
+    cfg.setAccessPointAddress("10.10.0.1");
+    cfg.useAccessPoint("ssid", "password");
+    EXPECT_STREQ(cfg.access_point_address, "10.10.0.1");
+    config_t station{};
+    station.useStation("ssid", "password");
+    station.setAccessPointAddress("x");
+    EXPECT_TRUE(is_valid_config(station));
 }
 
 TEST(NetConfig, KeepsItsOwnCopy)
@@ -375,6 +419,25 @@ progress_t progress(const bool ipv4, const Ipv6Kind ipv6, const bool dns, const 
 }
 
 }  // namespace
+
+TEST(NetIp, Parse)
+{
+    uint32_t address{};
+    EXPECT_TRUE(parse_ipv4("192.168.4.1", address));
+    EXPECT_EQ(address, make_ipv4(192, 168, 4, 1));
+    EXPECT_TRUE(parse_ipv4("255.255.255.255", address));
+    EXPECT_EQ(address, make_ipv4(255, 255, 255, 255));
+    EXPECT_TRUE(parse_ipv4("0.0.0.0", address));
+    EXPECT_EQ(address, make_ipv4(0, 0, 0, 0));
+    EXPECT_FALSE(parse_ipv4(nullptr, address));
+    EXPECT_FALSE(parse_ipv4("", address));
+    EXPECT_FALSE(parse_ipv4("1.2.3", address));
+    EXPECT_FALSE(parse_ipv4("1.2.3.4.", address));
+    EXPECT_FALSE(parse_ipv4("1.2.3.-4", address));
+    EXPECT_FALSE(parse_ipv4("1.2.3.0x4", address));
+    EXPECT_FALSE(parse_ipv4("1.2.3.04", address));
+    EXPECT_FALSE(parse_ipv4("1.2.3.1000", address));
+}
 
 TEST(NetIpv6, Format)
 {

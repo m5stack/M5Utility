@@ -62,6 +62,18 @@ bool is_key(const char* password)
     return true;
 }
 
+// A host in its /24 that is not loopback, multicast or reserved
+bool is_valid_access_point_address(const char* text)
+{
+    uint32_t address{};
+    if (!m5::utility::net::detail::parse_ipv4(text, address)) {
+        return false;
+    }
+    uint8_t b[4]{};
+    std::memcpy(b, &address, sizeof(b));
+    return b[0] != 0 && b[0] != 127 && b[0] < 224 && b[3] != 0 && b[3] != 255;
+}
+
 }  // namespace
 
 namespace m5 {
@@ -82,6 +94,11 @@ void config_t::useAccessPoint(const char* ssid, const char* password, const uint
     copy_string(access_point_password, password);
     access_point_channel     = channel;
     access_point_max_clients = max_clients;
+}
+
+void config_t::setAccessPointAddress(const char* address)
+{
+    copy_string(access_point_address, address);
 }
 
 board_config_t boardConfigTab5()
@@ -151,6 +168,10 @@ bool is_valid_config(const config_t& cfg)
         }
         if (cfg.access_point_max_clients == 0 || cfg.access_point_max_clients > CLIENTS_MAX) {
             M5_LIB_LOGE("Access point: the number of clients has to be 1 to 10");
+            return false;
+        }
+        if (cfg.access_point_address[0] && !is_valid_access_point_address(cfg.access_point_address)) {
+            M5_LIB_LOGE("Access point: the address has to be an IPv4 address of a host, such as 10.10.0.1");
             return false;
         }
     }
@@ -296,7 +317,9 @@ bool ip(char* buf, const size_t len, const Family family)
         case Mode::Ethernet:
             return detail::ethernet_ip(buf, len, family, prefer_ipv6);
         case Mode::Station:
+            return detail::wifi_ip(buf, len, family, prefer_ipv6);
         case Mode::AccessPoint:
+            detail::refresh_access_point_ip();
             return detail::wifi_ip(buf, len, family, prefer_ipv6);
         default:
             return false;

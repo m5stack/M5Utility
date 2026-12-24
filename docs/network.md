@@ -56,6 +56,11 @@ if (net::begin(cfg)) {
 }
 ```
 
+192.168.4.1 is the default address of the access point in ESP-IDF. For another one, call
+`cfg.setAccessPointAddress("10.10.0.1")` before `begin()`. The netmask is 255.255.255.0, and the phones get their
+addresses from the same range. `net::ip()` returns the address in use, also if the application has changed it with the
+API of ESP-IDF.
+
 CoreP4X tries wired Ethernet first. Without `cfg.ethernet = false` it uses the cable if one is connected, and does not open
 the access point. Its Wi-Fi needs an add-on board and one more setting. See [CoreP4X](#corep4x).
 
@@ -387,6 +392,10 @@ if (net::begin(cfg)) {
     // スマートフォンなどを "M5-demo" につなぎ、http://192.168.4.1/ を開く (Web サーバーは別に用意する)
 }
 ```
+
+192.168.4.1 は ESP-IDF が AP に付ける既定のアドレスです。ほかのアドレスにするには、`begin()` の前に
+`cfg.setAccessPointAddress("10.10.0.1")` を呼びます。ネットマスクは 255.255.255.0 で、スマートフォンなどには同じ範囲の
+アドレスが配られます。`net::ip()` は使っているアドレスを返します。アプリケーションが ESP-IDF の API で変えた場合も同じです。
 
 CoreP4X は有線 LAN を先に試します。`cfg.ethernet = false` が無いと、ケーブルがつながっているときは有線で接続し、
 アクセスポイントになりません。また、CoreP4X の Wi-Fi には増設ボードと設定が必要です。[CoreP4X](#corep4x-1) を参照してください。
