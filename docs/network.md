@@ -188,6 +188,9 @@ ESP-IDF 5.5 needs a Component Manager of 2.5 or later for esp_hosted.
   Do not set `has_wifi` without the add-on board. Each attempt takes 3.5 seconds then, and about 9 KB of memory that is
   not given back (ESP-IDF 5.5 and 6.1).
 - On ESP-IDF, Wi-Fi also needs the settings of [ESP32-P4 on ESP-IDF](#esp32-p4-on-esp-idf-tab5-corep4x).
+- When wired Ethernet stops (no link in time, `end()`), ESP-IDF 5.5 (and Arduino-ESP32 3.3, which is built on it) logs
+  four errors such as `failed to remove MAC filter` and `Failed to remove multicast filter for IPv4`. They are harmless:
+  an issue of ESP-IDF 5.5, fixed in 6.0.1 and later. Wi-Fi after that and the next `begin()` work as usual.
 
 ### ESP32-C5 (2.4 GHz and 5 GHz)
 
@@ -313,6 +316,7 @@ The reason is in the log. Build with `M5_LOG_LEVEL=2` or more to see it. On Ardu
 | `The application uses Wi-Fi already` | `<WiFi.h>` is used as well |
 | `Ethernet: no link within ... ms` | The cable |
 | `Ethernet: is the PHY powered?` | `M5.begin()` has to come first. See [CoreP4X](#corep4x) |
+| `failed to remove MAC filter` and three more when wired Ethernet stops | Harmless on ESP-IDF 5.5. See [CoreP4X](#corep4x) |
 | `No DNS server: names cannot be resolved` | The network has only IPv6. See the settings in [IPv4 and IPv6](#ipv4-and-ipv6) |
 | `prefer_ipv6 is ignored` | The same settings |
 | `No valid reply of ...` | The server does not answer, or a firewall blocks UDP port 123 |
@@ -506,6 +510,9 @@ ESP-IDF 5.5 で esp_hosted を使うには、Component Manager 2.5 以上が必�
 
   増設ボードが無いときは `has_wifi` を設定しないでください。試すたびに 3.5 秒かかり、約 9 KB のメモリが戻りません (ESP-IDF 5.5 / 6.1)。
 - ESP-IDF の Wi-Fi には、[ESP-IDF で ESP32-P4 を使う場合](#esp-idf-で-esp32-p4-を使う場合-tab5--corep4x) の設定も必要です。
+- 有線 LAN を止めるとき (時間内にリンクが無い、`end()`)、ESP-IDF 5.5 (とそれを使う Arduino-ESP32 3.3) は
+  `failed to remove MAC filter` や `Failed to remove multicast filter for IPv4` などのエラーを 4 行出します。害はありません。
+  ESP-IDF 5.5 の不具合で、6.0.1 以降では直っています。その後の Wi-Fi も、次の `begin()` も通常どおり動きます。
 
 ### ESP32-C5 (2.4 GHz と 5 GHz)
 
@@ -628,6 +635,7 @@ tzset();
 | `The application uses Wi-Fi already` | `<WiFi.h>` を併用している |
 | `Ethernet: no link within ... ms` | ケーブル |
 | `Ethernet: is the PHY powered?` | 先に `M5.begin()` を呼ぶ。[CoreP4X](#corep4x-1) を参照 |
+| 有線 LAN を止めるときの `failed to remove MAC filter` ほか 3 行 | ESP-IDF 5.5 では害なし。[CoreP4X](#corep4x-1) を参照 |
 | `No DNS server: names cannot be resolved` | IPv6 だけのネットワーク。[IPv4 と IPv6](#ipv4-と-ipv6) の設定を参照 |
 | `prefer_ipv6 is ignored` | 同じ設定を参照 |
 | `No valid reply of ...` | サーバーが応答しない、またはファイアウォールが UDP の 123 番を止めている |
