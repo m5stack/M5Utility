@@ -292,6 +292,17 @@ TEST(NetBoard, CoreP4X)
     EXPECT_EQ(calls, "EeS");
 }
 
+TEST(NetBoard, Tab5)
+{
+    const board_config_t board = m5::utility::net::boardConfigTab5();
+    EXPECT_TRUE(board.has_wifi) << "ESP32-C6 on the board";
+    EXPECT_FALSE(board.has_ethernet);
+    const int8_t sdio[7]{12, 13, 11, 10, 9, 8, 15};
+    for (int i = 0; i < 7; ++i) {
+        EXPECT_EQ(board.sdio[i], sdio[i]) << i;
+    }
+}
+
 // This file does not include M5Unified, which only ESP32-P4 needs
 #if !defined(CONFIG_IDF_TARGET_ESP32P4)
 TEST(NetBoard, WithoutM5Unified)

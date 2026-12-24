@@ -84,6 +84,16 @@ void config_t::useAccessPoint(const char* ssid, const char* password, const uint
     access_point_max_clients = max_clients;
 }
 
+board_config_t boardConfigTab5()
+{
+    constexpr int8_t sdio[7]{12, 13, 11, 10, 9, 8, 15};
+    board_config_t board{};
+    for (int i = 0; i < 7; ++i) {
+        board.sdio[i] = sdio[i];
+    }
+    return board;
+}
+
 board_config_t boardConfigCoreP4X()
 {
     constexpr int8_t sdio[7]{43, 44, 45, 46, 47, 48, 42};

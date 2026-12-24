@@ -79,11 +79,18 @@ Pass the settings of the board:
 // CoreP4X
 net::begin(cfg, net::boardConfigCoreP4X());
 
-// Tab5 on ESP-IDF
-net::begin(cfg, net::board_config_t{});
+// Tab5
+net::begin(cfg, net::boardConfigTab5());
+
+// The other boards (CoreS3, NanoC6, ToughC5 etc.): the same as with M5Unified
+net::begin(cfg);
 ```
 
 On CoreP4X the power of the PHY has to be on first. See [CoreP4X](#corep4x).
+
+On Tab5, `boardConfigTab5()` gives the SDIO pins of the ESP32-C6 that does Wi-Fi. On Arduino `M5.begin()` sets them
+otherwise: without them Wi-Fi does not start. On ESP-IDF the pins come from sdkconfig instead. See
+[ESP32-P4 on ESP-IDF](#esp32-p4-on-esp-idf-tab5-corep4x).
 
 ## What `begin()` tries
 
@@ -402,11 +409,18 @@ ESP32-P4 以外のボードでは、`<M5Unified.h>` を外すだけで、ほか�
 // CoreP4X
 net::begin(cfg, net::boardConfigCoreP4X());
 
-// ESP-IDF の Tab5
-net::begin(cfg, net::board_config_t{});
+// Tab5
+net::begin(cfg, net::boardConfigTab5());
+
+// ほかのボード (CoreS3、NanoC6、ToughC5 など): M5Unified を使う場合と同じ
+net::begin(cfg);
 ```
 
 CoreP4X では、先に PHY の電源を入れておく必要があります。[CoreP4X](#corep4x-1) を参照してください。
+
+Tab5 の `boardConfigTab5()` は、Wi-Fi を担う ESP32-C6 の SDIO のピンを渡します。Arduino では、ふだんは `M5.begin()` が
+このピンを設定するので、M5Unified を使わないときは渡さないと Wi-Fi が動きません。ESP-IDF では、ピンは sdkconfig で決まります。
+[ESP-IDF で ESP32-P4 を使う場合](#esp-idf-で-esp32-p4-を使う場合-tab5--corep4x) を参照してください。
 
 ## `begin()` が試す順番
 

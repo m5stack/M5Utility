@@ -142,7 +142,7 @@ struct config_t {
 /*!
   @struct board_config_t
   @brief What begin() has to know about the board
-  @note boardConfig() or boardConfigCoreP4X() fills this in. The initial values are for a chip with Wi-Fi
+  @note boardConfig(), boardConfigTab5() or boardConfigCoreP4X() fills this in. The initial values are for a chip with Wi-Fi
  */
 struct board_config_t {
     bool has_wifi{true};                             //!< False not to try Wi-Fi
@@ -184,6 +184,13 @@ bool isConnected();
 bool ip(char* buf, const size_t len, const Family family = Family::Any);
 //! @brief How many stations are connected to the access point (0 in the other modes)
 uint8_t clients();
+
+/*!
+  @brief The settings of Tab5, for a build without M5Unified
+  @note Wi-Fi is done by the ESP32-C6 on the board. On Arduino this gives its SDIO pins, which M5.begin() sets
+  otherwise. On ESP-IDF the pins come from sdkconfig (docs/network.md), and these are not used
+ */
+board_config_t boardConfigTab5();
 
 /*!
   @brief The settings of CoreP4X, for a build without M5Unified
