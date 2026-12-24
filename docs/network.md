@@ -24,8 +24,9 @@ namespace net = m5::utility::net;
 ```
 
 - `M5Utility.h` does not include these headers.
-- On ESP32-P4 (Tab5, CoreP4X), include `<M5Unified.h>` **before** `net.hpp`. `begin(cfg)` looks up the board with it
-  (M5GFX 0.2.28 or later). See also [Without M5Unified](#without-m5unified).
+- With M5Unified, include `<M5Unified.h>` **before** `net.hpp` on any board, as above: the same code then builds on
+  ESP32-P4 (Tab5, CoreP4X) as well, where `begin(cfg)` looks up the board with it (M5GFX 0.2.28 or later). Without
+  M5Unified, pass the settings of the board to `begin()` on ESP32-P4 instead. See [Without M5Unified](#without-m5unified).
 - Do not connect with `<WiFi.h>` or `<ETH.h>` as well. Servers and clients on top of the connection (WebServer,
   esp_http_server, sockets etc.) are fine.
 
@@ -36,7 +37,7 @@ net::config_t cfg{};
 cfg.useStation("ssid", "password");
 if (net::begin(cfg)) {
     char ip[net::IP_LENGTH]{};
-    net::ip(ip, sizeof(ip));  // "192.168.1.10" or "2001:db8::1234"
+    net::ip(ip, sizeof(ip));  // The address given by the network, such as "192.168.1.10" or "2001:db8::1234"
     M5_LOGI("%s", ip);
     net::syncTime(net::NTP_SERVERS_JP, net::NTP_SERVER_COUNT);
 }
@@ -354,8 +355,10 @@ namespace net = m5::utility::net;
 ```
 
 - `M5Utility.h` からは include されません。
-- ESP32-P4 (Tab5、CoreP4X) では、`net.hpp` **より前に** `<M5Unified.h>` を include してください。`begin(cfg)` がボードの判別に
-  使います (M5GFX 0.2.28 以上)。[M5Unified を使わない場合](#m5unified-を使わない場合) も参照してください。
+- M5Unified を使うときは、上の例のように、ボードに関係なく `net.hpp` **より前に** `<M5Unified.h>` を include してください。
+  そうすれば同じコードが ESP32-P4 (Tab5、CoreP4X) でもビルドできます。P4 では `begin(cfg)` がボードの判別に M5Unified を
+  使います (M5GFX 0.2.28 以上)。M5Unified を使わないときは、P4 では代わりにボードの設定を `begin()` に渡します。
+  書き方は「[M5Unified を使わない場合](#m5unified-を使わない場合)」を参照してください。
 - `<WiFi.h>` や `<ETH.h>` での接続と併用しないでください。接続の上で動くサーバーやクライアント (WebServer、esp_http_server、
   ソケットなど) は使えます。
 
@@ -366,7 +369,7 @@ net::config_t cfg{};
 cfg.useStation("ssid", "password");
 if (net::begin(cfg)) {
     char ip[net::IP_LENGTH]{};
-    net::ip(ip, sizeof(ip));  // "192.168.1.10" または "2001:db8::1234"
+    net::ip(ip, sizeof(ip));  // ネットワークから受け取ったアドレス (例: "192.168.1.10"、"2001:db8::1234")
     M5_LOGI("%s", ip);
     net::syncTime(net::NTP_SERVERS_JP, net::NTP_SERVER_COUNT);
 }

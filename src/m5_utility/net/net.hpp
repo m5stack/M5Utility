@@ -28,8 +28,9 @@
   For an access point call useAccessPoint() instead. With both, it opens the access point if it cannot connect.
 
   @note M5Utility.h does not include this header.
-  @note On ESP32-P4 (Tab5, CoreP4X), include <M5Unified.h> BEFORE this header to use begin(const config_t&), which
-  looks up the board (M5GFX 0.2.28 or later). The others do not need M5Unified.
+  @note With M5Unified, include <M5Unified.h> BEFORE this header on any board: the same code then builds on ESP32-P4
+  (Tab5, CoreP4X) as well, where begin(const config_t&) looks up the board with it (M5GFX 0.2.28 or later). Without
+  M5Unified, only ESP32-P4 needs the settings of the board: begin(const config_t&, const board_config_t&).
   @note Do not use <WiFi.h> or <ETH.h> to connect as well. Servers and clients on top of the connection (WebServer,
   esp_http_server, sockets etc.) are fine.
   @note The reason of a failure is in the log. Build with M5_LOG_LEVEL=2 or more to see it (without M5_LOG_LEVEL,
