@@ -990,6 +990,78 @@ TEST(Ntp, OverIpv6)
     }
 }
 
+// The time zones of docs/network.md, at fixed times: no network needed
+TEST(Ntp, TimeZonesOfTheDocument)
+{
+    // Days since 1970-01-01 (proleptic Gregorian)
+    auto days_from_civil = [](int y, const unsigned m, const unsigned d) {
+        y -= m <= 2;
+        const int era      = (y >= 0 ? y : y - 399) / 400;
+        const unsigned yoe = static_cast<unsigned>(y - era * 400);
+        const unsigned doy = (153 * (m + (m > 2 ? -3 : 9)) + 2) / 5 + d - 1;
+        const unsigned doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+        return era * 146097 + static_cast<int>(doe) - 719468;
+    };
+    auto utc = [&](const unsigned m, const unsigned d, const int h, const int min, const int sec) {
+        return static_cast<time_t>(days_from_civil(2026, m, d)) * 86400 + h * 3600 + min * 60 + sec;
+    };
+    // Hours ahead of UTC
+    auto offset = [&](const time_t t) {
+        tm local{};
+        localtime_r(&t, &local);
+        const time_t as_utc = static_cast<time_t>(days_from_civil(local.tm_year + 1900, local.tm_mon + 1, local.tm_mday)) *
+                                  86400 +
+                              local.tm_hour * 3600 + local.tm_min * 60 + local.tm_sec;
+        return static_cast<int>(as_utc - t) / 3600;
+    };
+    struct case_t {
+        const char* tz;
+        time_t at;
+        int hours;
+    };
+    const case_t cases[] = {
+        {"JST-9", utc(1, 15, 12, 0, 0), 9},
+        {"JST-9", utc(7, 15, 12, 0, 0), 9},
+        {"CST-8", utc(1, 15, 12, 0, 0), 8},
+        {"CST-8", utc(7, 15, 12, 0, 0), 8},
+        // Last Sunday of March / October at 01:00 UTC
+        {"CET-1CEST,M3.5.0,M10.5.0/3", utc(1, 15, 12, 0, 0), 1},
+        {"CET-1CEST,M3.5.0,M10.5.0/3", utc(3, 29, 0, 59, 59), 1},
+        {"CET-1CEST,M3.5.0,M10.5.0/3", utc(3, 29, 1, 0, 0), 2},
+        {"CET-1CEST,M3.5.0,M10.5.0/3", utc(10, 25, 0, 59, 59), 2},
+        {"CET-1CEST,M3.5.0,M10.5.0/3", utc(10, 25, 1, 0, 0), 1},
+        {"GMT0BST,M3.5.0/1,M10.5.0", utc(1, 15, 12, 0, 0), 0},
+        {"GMT0BST,M3.5.0/1,M10.5.0", utc(3, 29, 0, 59, 59), 0},
+        {"GMT0BST,M3.5.0/1,M10.5.0", utc(3, 29, 1, 0, 0), 1},
+        {"GMT0BST,M3.5.0/1,M10.5.0", utc(10, 25, 0, 59, 59), 1},
+        {"GMT0BST,M3.5.0/1,M10.5.0", utc(10, 25, 1, 0, 0), 0},
+        // Second Sunday of March / first of November at 02:00 local time
+        {"EST5EDT,M3.2.0,M11.1.0", utc(1, 15, 12, 0, 0), -5},
+        {"EST5EDT,M3.2.0,M11.1.0", utc(3, 8, 6, 59, 59), -5},
+        {"EST5EDT,M3.2.0,M11.1.0", utc(3, 8, 7, 0, 0), -4},
+        {"EST5EDT,M3.2.0,M11.1.0", utc(11, 1, 5, 59, 59), -4},
+        {"EST5EDT,M3.2.0,M11.1.0", utc(11, 1, 6, 0, 0), -5},
+        {"PST8PDT,M3.2.0,M11.1.0", utc(1, 15, 12, 0, 0), -8},
+        {"PST8PDT,M3.2.0,M11.1.0", utc(3, 8, 9, 59, 59), -8},
+        {"PST8PDT,M3.2.0,M11.1.0", utc(3, 8, 10, 0, 0), -7},
+        {"PST8PDT,M3.2.0,M11.1.0", utc(11, 1, 8, 59, 59), -7},
+        {"PST8PDT,M3.2.0,M11.1.0", utc(11, 1, 9, 0, 0), -8},
+    };
+    const char* const saved = getenv("TZ");
+    const std::string before = saved ? saved : "";
+    for (const auto& c : cases) {
+        setenv("TZ", c.tz, 1);
+        tzset();
+        EXPECT_EQ(offset(c.at), c.hours) << c.tz << " at " << static_cast<long long>(c.at);
+    }
+    if (saved) {
+        setenv("TZ", before.c_str(), 1);
+    } else {
+        unsetenv("TZ");
+    }
+    tzset();
+}
+
 TEST(Ntp, KeepsTimeZone)
 {
     if (!has_test_network()) {
