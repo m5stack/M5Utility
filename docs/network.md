@@ -105,10 +105,13 @@ Wired Ethernet ──no link, or no address──> Wi-Fi station ──not conne
 (boards that have it)                      (useStation())                           (useAccessPoint())
 ```
 
-The first one that works is used. Set `cfg.ethernet = false` to leave wired Ethernet out.
+The first one that works is used. Set `cfg.ethernet = false` to leave wired Ethernet out. It is `true` by default, but
+only CoreP4X, which has wired Ethernet, tries it: the other boards start with Wi-Fi whatever `cfg.ethernet` is. On CoreP4X
+without a cable, `begin()` waits for the link for `ethernet_link_timeout_ms` (5 s) before it goes on to Wi-Fi.
 
 | Setting | Default | |
 |---|---|---|
+| `ethernet` | `true` | Try wired Ethernet (CoreP4X only) |
 | `ethernet_link_timeout_ms` | 5 s | Is a cable connected? |
 | `ethernet_ip_timeout_ms` | 10 s | For an address after the link is up |
 | `station_timeout_ms` | 20 s (ESP32-C5: 40 s) | To connect and get an address |
@@ -441,10 +444,14 @@ Tab5 の `boardConfigTab5()` は、Wi-Fi を担う ESP32-C6 の SDIO のピン�
 (対応ボードのみ)                     (useStation())                        (useAccessPoint())
 ```
 
-最初につながったものを使います。有線 LAN を試さない場合は `cfg.ethernet = false` にします。
+最初につながったものを使います。有線 LAN を試さない場合は `cfg.ethernet = false` にします。既定は `true` ですが、
+有線 LAN を試すのは有線 LAN のある CoreP4X だけです。ほかのボードは、`cfg.ethernet` の値に関係なく有線 LAN を試さず、
+Wi-Fi から始めます。CoreP4X でケーブルが無いと、`begin()` は `ethernet_link_timeout_ms` (5 秒) のあいだリンクを待ってから
+Wi-Fi に移ります。
 
 | 設定 | 既定 | |
 |---|---|---|
+| `ethernet` | `true` | 有線 LAN を試す (CoreP4X のみ) |
 | `ethernet_link_timeout_ms` | 5 秒 | ケーブルがつながっているか |
 | `ethernet_ip_timeout_ms` | 10 秒 | リンクした後、アドレスが届くまで |
 | `station_timeout_ms` | 20 秒 (ESP32-C5 は 40 秒) | 接続してアドレスが届くまで |
