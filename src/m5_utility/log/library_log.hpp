@@ -126,7 +126,7 @@ struct timestamp_t {
     }
 };
 #else
-using timestamp_t                    = std::chrono::milliseconds;
+using timestamp_t = std::chrono::milliseconds;
 // using timestamp_t = std::chrono::microseconds;
 #endif
 
