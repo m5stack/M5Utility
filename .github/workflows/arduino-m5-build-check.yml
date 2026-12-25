@@ -78,7 +78,7 @@ jobs:
 #          - m5stack_sticks3
 
         platform-version:
-          - 3.3.10
+          - 3.3.10-a
 
         platform:
           - m5stack
