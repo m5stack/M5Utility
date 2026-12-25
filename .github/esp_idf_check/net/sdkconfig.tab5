@@ -1,0 +1,4 @@
+# Tab5: ESP32-P4 before rev 3.00, the ESP32-C6 on the pins of the Tab5 preset (after sdkconfig.p4)
+CONFIG_ESP32P4_SELECTS_REV_LESS_V3=y
+CONFIG_ESP32P4_REV_MIN_0=y
+CONFIG_ESP32P4_TAB5_C6_BOARD=y

@@ -16,6 +16,8 @@ on:
       - 'test/**.hpp'
       - 'test/**.h'
       - 'test/**.c'
+      - 'test/**.py'
+      - 'boards/**'
       - '.github/workflows/platformio-build-check.yml'
       - '.github/compile_check/**'
       - 'platformio.ini'
@@ -29,6 +31,8 @@ on:
       - 'test/**.hpp'
       - 'test/**.h'
       - 'test/**.c'
+      - 'test/**.py'
+      - 'boards/**'
       - '.github/workflows/platformio-build-check.yml'
       - '.github/compile_check/**'
       - 'platformio.ini'
@@ -238,3 +242,33 @@ jobs:
 #          silent: false
 #          verbose: true
 #          disable-auto-clean: false
+
+  # The tests of the network helpers are in their own environments (test_net_*): one for each way to the network
+  build-net-test:
+    name: net:${{ matrix.board }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+
+      matrix:
+        board:
+          - Core
+          - CoreS3
+          - NanoC6
+          - ToughC5
+          - Tab5
+          - CoreP4X
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build the tests of the network helpers
+        uses: m5stack/M5Utility/.github/actions/pio_test_build@develop
+        with:
+          environments: test_net_${{ matrix.board }}
+          project-dir: "./"
+          project-conf: "./platformio.ini"

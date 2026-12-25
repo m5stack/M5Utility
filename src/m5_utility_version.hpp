@@ -15,15 +15,15 @@
   #endif
   #endif
   @endcode
-  (The two #if are needed: in one line, an undefined M5_UTILITY_VERSION_VAL() is an error even after a false
+  (The two `#if` are needed: in one line, an undefined M5_UTILITY_VERSION_VAL() is an error even after a false
   defined() test.)
 */
 #ifndef M5_UTILITY_VERSION_HPP
 #define M5_UTILITY_VERSION_HPP
 
-#define M5_UTILITY_VERSION_MAJOR 0
-#define M5_UTILITY_VERSION_MINOR 3
-#define M5_UTILITY_VERSION_PATCH 2
+#define M5_UTILITY_VERSION_MAJOR 0  //!< Major version
+#define M5_UTILITY_VERSION_MINOR 3  //!< Minor version
+#define M5_UTILITY_VERSION_PATCH 3  //!< Patch version
 
 //! @brief Make a version value comparable with M5_UTILITY_VERSION
 #define M5_UTILITY_VERSION_VAL(major, minor, patch) (((major) << 16) | ((minor) << 8) | (patch))

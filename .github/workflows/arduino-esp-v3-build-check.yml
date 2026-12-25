@@ -72,7 +72,7 @@ jobs:
 
         # Do not use 3.3.8: it breaks Tab5 (BOARD_SDMMC_POWER_CHANNEL undeclared), fixed in 3.3.9
         platform-version:
-          - 3.3.12
+          - 3.3.13
 
         platform:
           - esp32

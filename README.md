@@ -1,5 +1,7 @@
 # M5Utility
 
+[日本語](#概要)
+
 ## Overview
 This library is a collection of common functionality for other M5Libraries and products.
 
@@ -11,6 +13,11 @@ Requires a C++11 (or later) toolchain that ships the C++ standard library (libst
 - Hosted C++ environments (native unit tests etc.)
 
 AVR cores (Arduino Uno / Mega etc.) are **not** supported because avr-gcc does not provide the C++ standard library.
+
+### Network helpers
+`m5_utility/net/net.hpp` (wired Ethernet, Wi-Fi station, access point) and `m5_utility/net/ntp.hpp` (time from NTP) are helpers used by the examples of M5Unit-*. You can use them in your own sketches and applications as well. They are opt-in: `M5Utility.h` does not include them, and they add no dependency.
+
+See [docs/network.md](docs/network.md) for the boards, how to use them, and IPv6.
 
 ## UnitTest (For internal maintainers)
 UnitTest is included, which can run on PlatformIO.
@@ -46,6 +53,11 @@ C++11 以降かつ C++ 標準ライブラリ (libstdc++ / libc++) を持つツ�
 - ホスト C++ 環境 (ネイティブユニットテストなど)
 
 AVR コア (Arduino Uno / Mega など) は avr-gcc が C++ 標準ライブラリを提供しないため **非対応** です。
+
+### ネットワーク補助
+`m5_utility/net/net.hpp` (有線 LAN、Wi-Fi の STA / AP) と `m5_utility/net/ntp.hpp` (NTP による時刻合わせ) は、M5Unit-* の examples で使っている補助です。ご自分のスケッチやアプリケーションでも使えます。`M5Utility.h` からは include されず、使わなければ依存も増えません。
+
+対応ボード、使い方、IPv6 については [docs/network.md](docs/network.md#ネットワーク補助) を参照してください。
 
 ## ユニットテスト(メンテナンス用)
 googleTest によるユニットテストを内包しています。 PlatformIO で実行できます。

@@ -1,0 +1,4 @@
+# IPv6 as docs/network.md describes it: addresses by SLAAC, DNS servers by RA (RDNSS) and DHCPv6
+CONFIG_LWIP_IPV6_AUTOCONFIG=y
+CONFIG_LWIP_IPV6_RDNSS_MAX_DNS_SERVERS=2
+CONFIG_LWIP_IPV6_DHCP6=y

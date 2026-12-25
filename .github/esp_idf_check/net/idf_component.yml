@@ -1,0 +1,10 @@
+# Wi-Fi of ESP32-P4 (Tab5, CoreP4X with the add-on board): copied to main/ by the CI job that needs it
+dependencies:
+  espressif/esp_wifi_remote:
+    version: ">=0.8"
+    rules:
+      - if: "target == esp32p4"
+  espressif/esp_hosted:
+    version: ">=2.12.13,<3.0"
+    rules:
+      - if: "target == esp32p4"
