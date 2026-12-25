@@ -409,7 +409,11 @@ void stop_wifi()
         ip_handler = nullptr;
     }
     if (driver_initialized && !KEEP_DRIVER) {
-        esp_wifi_deinit();
+        // Fails only if the driver did not stop. The next begin() then goes on with it, as esp_wifi_init() accepts that
+        const esp_err_t deinitialized = esp_wifi_deinit();
+        if (deinitialized != ESP_OK) {
+            M5_LIB_LOGW("esp_wifi_deinit: %s. The driver keeps its memory", esp_err_to_name(deinitialized));
+        }
         driver_initialized = false;
     }
     stop_dhcp6();
