@@ -7,18 +7,17 @@ version: "0.3.3"
 dependencies:
   idf: ">=5.0"
 
-# No `targets:` restriction: M5Utility is pure C++ utility code with no
-# chip-specific paths (the only platform gate is ESP_PLATFORM vs host), so it
-# builds on every ESP32-family target. Restricting the list here breaks
-# dependency resolution for any downstream component (e.g. M5HAL) that
-# declares a chip absent from it.
+# No `targets:` restriction: M5Utility builds on every ESP32-family target.
+# The network helpers (src/m5_utility/net/) check at compile time what the chip
+# has (Wi-Fi, 5 GHz, Ethernet, Wi-Fi over ESP-Hosted on ESP32-P4) and leave out
+# what it does not. Restricting the list here breaks dependency resolution for
+# any downstream component (e.g. M5HAL) that declares a chip absent from it.
 
 files:
   # .github/** and build/** are part of the Component Manager's default exclusions,
   # so listing them here would be redundant
   exclude:
     - "docs/**"
-    - "examples/**"
     - "extras/**"
     - "test/**"
     - "boards/**"
