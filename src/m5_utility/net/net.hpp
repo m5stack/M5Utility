@@ -187,7 +187,14 @@ bool begin(const config_t& cfg, const board_config_t& board);
 void end();
 //! @brief The transport in use
 Mode mode();
-//! @brief Can the network be used now? (false while the link of a station or Ethernet is lost)
+/*!
+  @brief Does the network hold an address now?
+  @return True in access point mode, and for a station or Ethernet that holds an address. False when not started, and
+  once the driver reports that the link or the address is lost
+  @note It follows the reports of the driver and does not test the network: it stays true while nothing is reported,
+  e.g. when the ESP32-C6 that runs Wi-Fi for an ESP32-P4 stops answering, or when an IPv6 address expires. To notice
+  that, count the failures of your own traffic
+ */
 bool isConnected();
 /*!
   @brief Gets the own address as a string
