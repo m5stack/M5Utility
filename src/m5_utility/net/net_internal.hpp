@@ -10,6 +10,8 @@
 #ifndef M5_UTILITY_NET_NET_INTERNAL_HPP
 #define M5_UTILITY_NET_NET_INTERNAL_HPP
 
+//! @cond INTERNAL
+
 #include "net.hpp"
 #include "../compatibility_feature.hpp"
 #include "../log/library_log.hpp"
@@ -89,7 +91,6 @@
 namespace m5 {
 namespace utility {
 namespace net {
-//! @cond INTERNAL
 namespace detail {
 
 template <typename Predicate>
@@ -267,8 +268,8 @@ bool is_ethernet_connected();
 bool ethernet_ip(char* buf, const size_t len, const Family family, const bool prefer_ipv6);
 
 }  // namespace detail
-//! @endcond
 }  // namespace net
 }  // namespace utility
 }  // namespace m5
+//! @endcond
 #endif

@@ -6,7 +6,7 @@
 /*!
   @file ethernet.cpp
   @brief Network connection helpers for examples: wired Ethernet
-  @note Supports a PHY on the RMII pins of ESP32-P4. Ethernet chips on SPI (W5500 etc.) are not supported yet
+  @note Supports a PHY on the RMII pins of ESP32-P4. Ethernet chips on SPI (W5500 etc.) are not supported
 */
 #include "net_internal.hpp"
 
@@ -160,6 +160,7 @@ bool start_driver()
 namespace m5 {
 namespace utility {
 namespace net {
+/// @cond
 namespace detail {
 
 #if M5UTILITY_NET_HAS_ETHERNET
@@ -266,6 +267,7 @@ bool ethernet_ip(char*, const size_t, const Family, const bool)
 #endif
 
 }  // namespace detail
+/// @endcond
 }  // namespace net
 }  // namespace utility
 }  // namespace m5

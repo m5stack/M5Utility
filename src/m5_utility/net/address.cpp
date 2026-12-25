@@ -65,6 +65,7 @@ void find_zeros(size_t& first, size_t& count, const uint16_t (&groups)[GROUPS])
 namespace m5 {
 namespace utility {
 namespace net {
+/// @cond
 namespace detail {
 
 bool parse_ipv4(const char* text, uint32_t& address)
@@ -357,6 +358,7 @@ void receive_ipv6(AddressState& state, const esp_netif_t* netif, const void* eve
 #endif
 
 }  // namespace detail
+/// @endcond
 }  // namespace net
 }  // namespace utility
 }  // namespace m5

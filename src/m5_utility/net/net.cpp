@@ -137,6 +137,7 @@ board_config_t boardConfigCoreP4X()
     return board;
 }
 
+/// @cond
 namespace detail {
 
 bool prefers_ipv6()
@@ -270,6 +271,7 @@ bool initialize_stack()
 }
 
 }  // namespace detail
+/// @endcond
 
 bool begin(const config_t& cfg, const board_config_t& board)
 {

@@ -65,6 +65,7 @@ void run_call(void* arg)
 namespace m5 {
 namespace utility {
 namespace net {
+/// @cond
 namespace detail {
 
 bool arrange_dns(dns_server_t* table, const size_t count, const dns_server_t* learned, const size_t learned_count,
@@ -126,6 +127,7 @@ bool run_in_tcpip(void (*function)(void*), void* arg)
 #endif
 
 }  // namespace detail
+/// @endcond
 }  // namespace net
 }  // namespace utility
 }  // namespace m5
@@ -286,6 +288,7 @@ void stop_stateless(void*)
 namespace m5 {
 namespace utility {
 namespace net {
+/// @cond
 namespace detail {
 
 dns_families_t find_dns()
@@ -352,6 +355,7 @@ void stop_dhcp6()
 #endif
 
 }  // namespace detail
+/// @endcond
 }  // namespace net
 }  // namespace utility
 }  // namespace m5

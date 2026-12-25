@@ -253,6 +253,7 @@ size_t copy_bytes(uint8_t (&dst)[N], const char* src)
 namespace m5 {
 namespace utility {
 namespace net {
+/// @cond
 namespace detail {
 
 #if M5UTILITY_NET_HAS_WIFI
@@ -474,6 +475,7 @@ uint8_t wifi_clients()
 #endif
 
 }  // namespace detail
+/// @endcond
 }  // namespace net
 }  // namespace utility
 }  // namespace m5

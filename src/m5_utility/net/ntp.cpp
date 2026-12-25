@@ -68,6 +68,7 @@ int64_t ntp_to_unix_us(const uint64_t timestamp)
 namespace m5 {
 namespace utility {
 namespace net {
+/// @cond
 namespace detail {
 
 void build_ntp_request(uint8_t (&packet)[NTP_PACKET_SIZE], const uint64_t cookie)
@@ -125,6 +126,7 @@ bool is_kiss_of_death(char (&code)[5], const uint8_t* packet, const size_t len, 
 }
 
 }  // namespace detail
+/// @endcond
 }  // namespace net
 }  // namespace utility
 }  // namespace m5
