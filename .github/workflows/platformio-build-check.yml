@@ -16,6 +16,8 @@ on:
       - 'test/**.hpp'
       - 'test/**.h'
       - 'test/**.c'
+      - 'test/**.py'
+      - 'boards/**'
       - '.github/workflows/platformio-build-check.yml'
       - '.github/compile_check/**'
       - 'platformio.ini'
@@ -29,6 +31,8 @@ on:
       - 'test/**.hpp'
       - 'test/**.h'
       - 'test/**.c'
+      - 'test/**.py'
+      - 'boards/**'
       - '.github/workflows/platformio-build-check.yml'
       - '.github/compile_check/**'
       - 'platformio.ini'
@@ -247,6 +251,7 @@ jobs:
 
     strategy:
       fail-fast: false
+      max-parallel: 20
 
       matrix:
         board:
