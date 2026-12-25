@@ -54,6 +54,7 @@ jobs:
           - m5stack_core
           - m5stack_cores3
           - m5stack_nanoc6
+          - m5stack_stamp_c3  # ESP32-C3
           - m5stack_tab5
 #          - arduino_nesso_n1
 #          - m5stack_atom
