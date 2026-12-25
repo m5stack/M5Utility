@@ -103,6 +103,7 @@ net::config_t access_point_config()
 {
     net::config_t cfg{};
     cfg.useAccessPoint(AP_SSID, AP_PASS);
+    cfg.ethernet = false;  // CoreP4X with a cable would connect over Ethernet instead
     return cfg;
 }
 
@@ -172,11 +173,12 @@ net::config_t station_config()
 {
     net::config_t cfg{};
     cfg.useStation(M5UTILITY_TEST_SSID, M5UTILITY_TEST_PASS);
+    cfg.ethernet = false;  // CoreP4X with a cable would connect over Ethernet instead
     return cfg;
 }
 
 // Name resolution and TCP: the first line of the reply to an HTTP request
-std::string http_status_line(const char* host, const int family = AF_INET)
+std::string http_status_line(const char* const host, const int family = AF_INET)
 {
     addrinfo hints{};
     hints.ai_family   = family;
@@ -209,7 +211,7 @@ std::string http_status_line(const char* host, const int family = AF_INET)
 }
 
 #if LWIP_IPV4 && LWIP_IPV6
-ip_addr_t server_address(const char* address)
+ip_addr_t server_address(const char* const address)
 {
     ip_addr_t result{};
     EXPECT_NE(ipaddr_aton(address, &result), 0);
@@ -271,7 +273,7 @@ TEST(Net, AlreadyInitialized)
 {
     // As an application that uses the network stack for something else
     const esp_err_t nvs = nvs_flash_init();
-    EXPECT_TRUE(nvs == ESP_OK);
+    EXPECT_EQ(nvs, ESP_OK);
     EXPECT_EQ(esp_netif_init(), ESP_OK);
     const esp_err_t loop = esp_event_loop_create_default();
     EXPECT_TRUE(loop == ESP_OK || loop == ESP_ERR_INVALID_STATE);
@@ -355,7 +357,7 @@ TEST(Net, Station)
 TEST(Net, StationIpv6)
 {
     if (!has_test_network() || !has_ipv6_network()) {
-        GTEST_SKIP() << "M5UTILITY_TEST_IPV6 is not 1";
+        GTEST_SKIP() << "M5UTILITY_TEST_SSID is not set, or M5UTILITY_TEST_IPV6 is not 1";
     }
     EXPECT_TRUE(begin_net(station_config()));
     // IPv4 is the default. IPv6 comes on its own, before or after that
@@ -382,7 +384,7 @@ TEST(Net, StationIpv6)
 TEST(Net, StationPrefersIpv6)
 {
     if (!has_test_network() || !has_ipv6_network()) {
-        GTEST_SKIP() << "M5UTILITY_TEST_IPV6 is not 1";
+        GTEST_SKIP() << "M5UTILITY_TEST_SSID is not set, or M5UTILITY_TEST_IPV6 is not 1";
     }
     net::config_t cfg = station_config();
     cfg.prefer_ipv6   = true;
@@ -431,7 +433,7 @@ TEST(Net, Band)
     }
     const std::string bands = std::strlen(M5UTILITY_TEST_BANDS) ? M5UTILITY_TEST_BANDS : "2.4";
     const bool has_2_4ghz   = bands.find("2.4") != std::string::npos;
-    const bool has_5ghz     = bands.find('5') != std::string::npos && bands != "2.4";
+    const bool has_5ghz     = bands.find('5') != std::string::npos;
     uint32_t elapsed{};
     for (int i = 0; i < 3; ++i) {
         if (has_2_4ghz) {
@@ -467,7 +469,7 @@ TEST(Net, BandIsNotKept)
     net::end();
 }
 
-TEST(Net, Prefer5GHzNotHoweverWeak)
+TEST(Net, Prefer5GHzOnlyIfNotTooWeak)
 {
     if (!has_test_network()) {
         GTEST_SKIP() << "M5UTILITY_TEST_SSID is not set";
@@ -499,7 +501,7 @@ TEST(Net, StationReachesInternet)
 TEST(Net, ReachesInternetOverIpv6)
 {
     if (!has_test_network() || std::strcmp(M5UTILITY_TEST_IPV6_INTERNET, "1") != 0) {
-        GTEST_SKIP() << "M5UTILITY_TEST_IPV6_INTERNET is not 1";
+        GTEST_SKIP() << "M5UTILITY_TEST_SSID is not set, or M5UTILITY_TEST_IPV6_INTERNET is not 1";
     }
     net::config_t cfg = station_config();
     cfg.prefer_ipv6   = true;
@@ -830,7 +832,7 @@ TEST(Ntp, DnsServerOverwritten)
 TEST(Ntp, FirstDnsServerDoesNotAnswer)
 {
     if (!has_test_network() || !has_ipv6_network()) {
-        GTEST_SKIP() << "M5UTILITY_TEST_IPV6 is not 1";
+        GTEST_SKIP() << "M5UTILITY_TEST_SSID is not set, or M5UTILITY_TEST_IPV6 is not 1";
     }
     // Both families, and the first server does not answer (TEST-NET-1): lwIP turns to the next one after 7 seconds
     EXPECT_TRUE(begin_net(station_config()));
@@ -853,7 +855,7 @@ TEST(Ntp, FirstDnsServerDoesNotAnswer)
 TEST(Ntp, Ipv4Lost)
 {
     if (!has_test_network() || !has_ipv6_network()) {
-        GTEST_SKIP() << "M5UTILITY_TEST_IPV6 is not 1";
+        GTEST_SKIP() << "M5UTILITY_TEST_SSID is not set, or M5UTILITY_TEST_IPV6 is not 1";
     }
     // As if the DHCP lease had run out: the DNS server of IPv4 cannot be reached then, and is not put first again
     EXPECT_TRUE(begin_net(station_config()));
@@ -894,7 +896,7 @@ TEST(Ntp, DnsServerOfTheApplication)
 namespace {
 
 // From a wrong clock. Returns how long it took, or 0 if it has failed
-uint32_t sync_with(const char* server, const uint32_t timeout_ms = 15000)
+uint32_t sync_with(const char* const server, const uint32_t timeout_ms = 15000)
 {
     set_clock(1000);
     const auto start_at    = m5::utility::millis();
@@ -917,7 +919,7 @@ net::config_t prefer_ipv6_config()
 TEST(Ntp, Ipv4OnlyServer)
 {
     if (!has_test_network() || !has_ipv6_network()) {
-        GTEST_SKIP() << "M5UTILITY_TEST_IPV6 is not 1";
+        GTEST_SKIP() << "M5UTILITY_TEST_SSID is not set, or M5UTILITY_TEST_IPV6 is not 1";
     }
     EXPECT_TRUE(begin_net(prefer_ipv6_config()));
     EXPECT_TRUE(wait_for_ipv6());
@@ -963,7 +965,7 @@ TEST(Ntp, FallsBackToIpv4)
 TEST(Ntp, Ipv6Literal)
 {
     if (!has_test_network() || !has_ipv6_network()) {
-        GTEST_SKIP() << "M5UTILITY_TEST_IPV6 is not 1";
+        GTEST_SKIP() << "M5UTILITY_TEST_SSID is not set, or M5UTILITY_TEST_IPV6 is not 1";
     }
     EXPECT_TRUE(begin_net(prefer_ipv6_config()));
     const auto start_at = m5::utility::millis();
@@ -977,7 +979,7 @@ TEST(Ntp, Ipv6Literal)
 TEST(Ntp, OverIpv6)
 {
     if (!has_test_network() || std::strcmp(M5UTILITY_TEST_IPV6_INTERNET, "1") != 0) {
-        GTEST_SKIP() << "M5UTILITY_TEST_IPV6_INTERNET is not 1";
+        GTEST_SKIP() << "M5UTILITY_TEST_SSID is not set, or M5UTILITY_TEST_IPV6_INTERNET is not 1";
     }
     // An address, so that it cannot fall back to IPv4
     for (const auto& cfg : {station_config(), prefer_ipv6_config()}) {
@@ -1068,6 +1070,8 @@ TEST(Ntp, KeepsTimeZone)
     if (!has_test_network()) {
         GTEST_SKIP() << "M5UTILITY_TEST_SSID is not set";
     }
+    const char* const saved  = getenv("TZ");
+    const std::string before = saved ? saved : "";
     setenv("TZ", "JST-9", 1);
     tzset();
     EXPECT_TRUE(begin_net(station_config()));
@@ -1080,6 +1084,12 @@ TEST(Ntp, KeepsTimeZone)
     gmtime_r(&now, &utc);
     localtime_r(&now, &local);
     EXPECT_EQ((local.tm_hour - utc.tm_hour + 24) % 24, 9) << "time() is UTC, localtime() is the time zone";
+    if (saved) {
+        setenv("TZ", before.c_str(), 1);
+    } else {
+        unsetenv("TZ");
+    }
+    tzset();
 }
 
 TEST(Ethernet, Connected)
