@@ -76,6 +76,78 @@ if (net::mode() == net::Mode::AccessPoint) {
 }
 ```
 
+### Keep the network for the next start
+
+`begin()` does not store the SSID and the password. To connect to the same network after a restart, save them in the
+storage of the application, and pass them to `useStation()` at startup. NVS keeps them as plain text, unless its
+encryption is enabled.
+
+Arduino (`Preferences`):
+
+```cpp
+#include <Preferences.h>
+
+// Save, such as after the user has entered them
+void save_network(const char* ssid, const char* password)
+{
+    Preferences pref;
+    pref.begin("myapp", false);
+    pref.putString("ssid", ssid);
+    pref.putString("pass", password);
+    pref.end();
+}
+
+// Use
+Preferences pref;
+pref.begin("myapp", true);
+const String ssid = pref.getString("ssid", "");
+const String pass = pref.getString("pass", "");
+pref.end();
+
+net::config_t cfg{};
+if (ssid.length()) {
+    cfg.useStation(ssid.c_str(), pass.c_str());
+}
+cfg.useAccessPoint("M5-demo", "12345678");  // Nothing saved yet, or it cannot connect
+net::begin(cfg);
+```
+
+ESP-IDF:
+
+```cpp
+#include <nvs.h>
+#include <nvs_flash.h>
+
+// Save
+void save_network(const char* ssid, const char* password)
+{
+    nvs_handle_t h{};
+    if (nvs_open("myapp", NVS_READWRITE, &h) == ESP_OK) {
+        nvs_set_str(h, "ssid", ssid);
+        nvs_set_str(h, "pass", password);
+        nvs_commit(h);
+        nvs_close(h);
+    }
+}
+
+// Use
+nvs_flash_init();  // begin() does it too, but later
+char ssid[33]{};
+char pass[65]{};
+size_t ssid_size{sizeof(ssid)};
+size_t pass_size{sizeof(pass)};
+net::config_t cfg{};
+nvs_handle_t h{};
+if (nvs_open("myapp", NVS_READONLY, &h) == ESP_OK) {
+    if (nvs_get_str(h, "ssid", ssid, &ssid_size) == ESP_OK && nvs_get_str(h, "pass", pass, &pass_size) == ESP_OK) {
+        cfg.useStation(ssid, pass);
+    }
+    nvs_close(h);
+}
+cfg.useAccessPoint("M5-demo", "12345678");  // Nothing saved yet, or it cannot connect
+net::begin(cfg);
+```
+
 ### Without M5Unified
 
 The boards other than ESP32-P4 need no change: leave `<M5Unified.h>` out. On ESP32-P4, `begin(cfg)` does not exist then.
@@ -115,6 +187,13 @@ without a cable, `begin()` waits for the link for `ethernet_link_timeout_ms` (5 
 | `ethernet_link_timeout_ms` | 5 s | Is a cable connected? |
 | `ethernet_ip_timeout_ms` | 10 s | For an address after the link is up |
 | `station_timeout_ms` | 20 s (ESP32-C5: 40 s) | To connect and get an address |
+
+`begin()` initializes NVS, where the Wi-Fi driver keeps its data. If the NVS partition has no free pages, or holds data of
+a newer version of NVS, `begin()` erases the whole partition first, as the Arduino core does at startup: what the
+application has stored there is lost. On any other error of NVS, `begin()` leaves it alone and returns false.
+
+`begin()` does not store the network in the Wi-Fi driver, so what another application has saved there (such as with
+`WiFi.begin()` of Arduino) stays. See [Keep the network for the next start](#keep-the-network-for-the-next-start).
 
 ## Boards
 
@@ -227,7 +306,7 @@ ESP-IDF 5.5 needs a Component Manager of 2.5 or later for esp_hosted.
   The other chips have 2.4 GHz only: `Prefer5GHz` connects on 2.4 GHz then, and `Only5GHz` makes `begin()` fail.
 
   With the stored config (`useStation()` without an SSID), a band other than `Any` changes the scan settings of that
-  config, and the driver stores them.
+  config for the connection. The stored config itself stays as it is.
 
   ```cpp
   net::config_t cfg{};
@@ -415,6 +494,77 @@ if (net::mode() == net::Mode::AccessPoint) {
 }
 ```
 
+### 次の起動でも同じネットワークにつなぐ
+
+`begin()` は SSID とパスワードを保存しません。再起動の後も同じネットワークにつなぐには、アプリの保存領域に保存しておき、
+起動時に読んで `useStation()` に渡します。NVS の暗号化を有効にしない限り、NVS には平文で残ります。
+
+Arduino (`Preferences`):
+
+```cpp
+#include <Preferences.h>
+
+// 保存する (利用者が入力した後など)
+void save_network(const char* ssid, const char* password)
+{
+    Preferences pref;
+    pref.begin("myapp", false);
+    pref.putString("ssid", ssid);
+    pref.putString("pass", password);
+    pref.end();
+}
+
+// 使う
+Preferences pref;
+pref.begin("myapp", true);
+const String ssid = pref.getString("ssid", "");
+const String pass = pref.getString("pass", "");
+pref.end();
+
+net::config_t cfg{};
+if (ssid.length()) {
+    cfg.useStation(ssid.c_str(), pass.c_str());
+}
+cfg.useAccessPoint("M5-demo", "12345678");  // まだ保存していない、またはつながらない
+net::begin(cfg);
+```
+
+ESP-IDF:
+
+```cpp
+#include <nvs.h>
+#include <nvs_flash.h>
+
+// 保存する
+void save_network(const char* ssid, const char* password)
+{
+    nvs_handle_t h{};
+    if (nvs_open("myapp", NVS_READWRITE, &h) == ESP_OK) {
+        nvs_set_str(h, "ssid", ssid);
+        nvs_set_str(h, "pass", password);
+        nvs_commit(h);
+        nvs_close(h);
+    }
+}
+
+// 使う
+nvs_flash_init();  // begin() もするが、それより前に要る
+char ssid[33]{};
+char pass[65]{};
+size_t ssid_size{sizeof(ssid)};
+size_t pass_size{sizeof(pass)};
+net::config_t cfg{};
+nvs_handle_t h{};
+if (nvs_open("myapp", NVS_READONLY, &h) == ESP_OK) {
+    if (nvs_get_str(h, "ssid", ssid, &ssid_size) == ESP_OK && nvs_get_str(h, "pass", pass, &pass_size) == ESP_OK) {
+        cfg.useStation(ssid, pass);
+    }
+    nvs_close(h);
+}
+cfg.useAccessPoint("M5-demo", "12345678");  // まだ保存していない、またはつながらない
+net::begin(cfg);
+```
+
 ### M5Unified を使わない場合
 
 ESP32-P4 以外のボードでは、`<M5Unified.h>` を外すだけで、ほかは同じです。ESP32-P4 では `begin(cfg)` が使えなくなるので、
@@ -455,6 +605,13 @@ Wi-Fi に移ります。
 | `ethernet_link_timeout_ms` | 5 秒 | ケーブルがつながっているか |
 | `ethernet_ip_timeout_ms` | 10 秒 | リンクした後、アドレスが届くまで |
 | `station_timeout_ms` | 20 秒 (ESP32-C5 は 40 秒) | 接続してアドレスが届くまで |
+
+`begin()` は、Wi-Fi のドライバーがデータを置く NVS を初期化します。NVS のパーティションに空きページが無いときと、新しい版の
+NVS のデータが入っているときは、Arduino の core が起動時にするのと同じく、先にパーティション全体を消去します。アプリが NVS に
+保存したものも消えます。NVS のほかのエラーでは消去せず、`begin()` は false を返します。
+
+`begin()` は接続先を Wi-Fi のドライバーに保存しません。ほかのアプリが保存したもの (Arduino の `WiFi.begin()` など) は
+そのまま残ります。[次の起動でも同じネットワークにつなぐ](#次の起動でも同じネットワークにつなぐ) を参照してください。
 
 ## ボード
 
@@ -564,8 +721,8 @@ ESP-IDF 5.5 で esp_hosted を使うには、Component Manager 2.5 以上が必�
 
   ほかのチップは 2.4 GHz だけなので、`Prefer5GHz` は 2.4 GHz でつなぎ、`Only5GHz` では `begin()` が失敗します。
 
-  保存済みの設定 (SSID を渡さない `useStation()`) で `Any` 以外を指定すると、その設定の探索方法を書き換え、
-  ドライバーがそれを保存します。
+  保存済みの設定 (SSID を渡さない `useStation()`) で `Any` 以外を指定すると、その接続でだけ探索方法を変えます。
+  保存済みの設定そのものは変わりません。
 
   ```cpp
   net::config_t cfg{};
