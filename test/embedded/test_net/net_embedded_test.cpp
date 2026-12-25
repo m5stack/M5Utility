@@ -261,6 +261,13 @@ TEST(Net, ModeIsNoneBeforeBegin)
     expect_not_connected();
 }
 
+// The tests that need a network are skipped without it. This one fails, so that a forgotten SSID does not go unnoticed
+TEST(Net, TestNetworkIsSet)
+{
+    EXPECT_TRUE(has_test_network())
+        << "No network for the tests? Set M5_WIFI_SSID and M5_WIFI_PASSWORD in the environment when building";
+}
+
 TEST(Net, InvalidConfig)
 {
     net::config_t cfg{};
