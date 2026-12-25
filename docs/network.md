@@ -201,11 +201,16 @@ application has stored there is lost. On any other error of NVS, `begin()` leave
 |---|---|---|---|---|
 | Boards with Wi-Fi on the chip | Yes (ESP32-C5: 2.4 and 5 GHz) | No | Yes | - |
 | Tab5 | Yes | No | Yes | Arduino-ESP32 3.3.1 or later, or esp_wifi_remote and esp_hosted on ESP-IDF |
-| CoreP4X | With the add-on board | Yes | Yes | ESP-IDF 5.4 or later, Arduino-ESP32 3.2 or later |
+| CoreP4X | With the add-on board | Yes | Yes | ESP-IDF 5.4 or later (5.5.7 or later, or 6.1, recommended), Arduino-ESP32 3.2 or later |
 | Boards with ESP32-H2 | No | No | - | - |
 | PC (Windows, macOS, Linux) | No | No | - | It builds, but `begin()` and `syncTime()` always return false |
 
 ### ESP32-P4 on ESP-IDF (Tab5, CoreP4X)
+
+Use ESP-IDF 5.5.7 or later, or 6.1, for ESP32-P4. Older releases have bugs that can stop it from starting, whether or not
+the network is used: up to 5.5.5, and every 5.4 release, it can restart over and over when little internal RAM is left at
+startup ([esp-idf#19020](https://github.com/espressif/esp-idf/issues/19020)); up to 5.4.4 it can also fail to start from
+stale flash data in the cache.
 
 ESP32-P4 has no Wi-Fi of its own. Wi-Fi is done by an ESP32-C6 connected over SDIO (ESP-Hosted). Tab5 has one on the
 board. CoreP4X has none: **Wi-Fi on CoreP4X needs the add-on board with an ESP32-C6.** The project needs two components
@@ -217,10 +222,12 @@ dependencies:
     version: ">=0.8"
     rules:
       - if: "target == esp32p4"
+      - if: "idf_version >=5.3"
   espressif/esp_hosted:
     version: ">=2.12.13,<3.0"
     rules:
       - if: "target == esp32p4"
+      - if: "idf_version >=5.3"
 ```
 
 The settings are in two parts. Those of ESP32-P4 go in `sdkconfig.defaults.esp32p4`:
@@ -622,11 +629,15 @@ NVS のデータが入っているときは、Arduino の core が起動時に�
 |---|---|---|---|---|
 | Wi-Fi 内蔵チップのボード | 対応 (ESP32-C5 は 2.4 GHz と 5 GHz) | 非対応 | 対応 | - |
 | Tab5 | 対応 | 非対応 | 対応 | Arduino-ESP32 3.3.1 以上、または ESP-IDF で esp_wifi_remote と esp_hosted |
-| CoreP4X | 増設ボードで対応 | 対応 | 対応 | ESP-IDF 5.4 以上、Arduino-ESP32 3.2 以上 |
+| CoreP4X | 増設ボードで対応 | 対応 | 対応 | ESP-IDF 5.4 以上 (5.5.7 以上か 6.1 を推奨)、Arduino-ESP32 3.2 以上 |
 | ESP32-H2 のボード | 非対応 | 非対応 | - | - |
 | PC (Windows / macOS / Linux) | 非対応 | 非対応 | - | ビルドは通りますが、`begin()` と `syncTime()` は常に false を返します |
 
 ### ESP-IDF で ESP32-P4 を使う場合 (Tab5 / CoreP4X)
+
+ESP32-P4 には ESP-IDF 5.5.7 以上か 6.1 を使ってください。それより前の版には、ネットワークを使うかどうかに関係なく、起動できなくなる
+不具合があります。5.5.5 まで (5.4 系はすべて) は、起動のときに内部 RAM の残りが少ないと再起動を繰り返します
+([esp-idf#19020](https://github.com/espressif/esp-idf/issues/19020))。5.4.4 までは、キャッシュに残った古い flash のデータで起動に失敗することもあります。
 
 ESP32-P4 自体には Wi-Fi が無く、SDIO でつないだ ESP32-C6 が Wi-Fi を受け持ちます (ESP-Hosted)。Tab5 は ESP32-C6 を本体に
 載せています。CoreP4X の本体には載っていないので、**CoreP4X で Wi-Fi を使うには、ESP32-C6 を載せた増設ボードが必須です。**
@@ -638,10 +649,12 @@ dependencies:
     version: ">=0.8"
     rules:
       - if: "target == esp32p4"
+      - if: "idf_version >=5.3"
   espressif/esp_hosted:
     version: ">=2.12.13,<3.0"
     rules:
       - if: "target == esp32p4"
+      - if: "idf_version >=5.3"
 ```
 
 設定は 2 つに分けます。ESP32-P4 の設定は `sdkconfig.defaults.esp32p4` に書きます。
