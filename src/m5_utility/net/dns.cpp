@@ -146,6 +146,7 @@ void read_families(void* arg)
         if (ip_addr_isany(address)) {
             continue;
         }
+        found->any = true;
         if (IP_IS_V6(address)) {
             found->ipv6 = true;
         } else if (i != DNS_FALLBACK_SERVER_INDEX) {

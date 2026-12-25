@@ -337,6 +337,9 @@ CONFIG_LWIP_IPV6_RDNSS_MAX_DNS_SERVERS=2
 CONFIG_LWIP_IPV6_DHCP6=y
 ```
 
+Keep `CONFIG_LWIP_DNS_MAX_SERVERS` at 2 or more (3 by default): ESP-IDF keeps the last place for a fallback server, and
+with 1 place the DNS server from DHCP is never used.
+
 On ESP-IDF 5.1 or later, IPv4 can be left out (`CONFIG_LWIP_IPV4=n`). ESP-Hosted does not build without it, so that Wi-Fi
 on ESP32-P4 always needs IPv4.
 
@@ -412,7 +415,7 @@ The reason is in the log. Build with `M5_LOG_LEVEL=2` or more to see it. On Ardu
 | `Ethernet: no link within ... ms` | The cable |
 | `Ethernet: is the PHY powered?` | `M5.begin()` has to come first. See [CoreP4X](#corep4x) |
 | `failed to remove MAC filter` and three more when wired Ethernet stops | Harmless on ESP-IDF 5.5. See [CoreP4X](#corep4x) |
-| `No DNS server: names cannot be resolved` | The network has only IPv6. See the settings in [IPv4 and IPv6](#ipv4-and-ipv6) |
+| `No DNS server: names cannot be resolved` | The network has only IPv6, or `CONFIG_LWIP_DNS_MAX_SERVERS` is 1. See the settings in [IPv4 and IPv6](#ipv4-and-ipv6) |
 | `prefer_ipv6 is ignored` | The same settings |
 | `No valid reply of ...` | The server does not answer, or a firewall blocks UDP port 123 |
 
@@ -753,6 +756,9 @@ CONFIG_LWIP_IPV6_RDNSS_MAX_DNS_SERVERS=2
 CONFIG_LWIP_IPV6_DHCP6=y
 ```
 
+`CONFIG_LWIP_DNS_MAX_SERVERS` は 2 以上 (既定は 3) にしてください。ESP-IDF は最後の 1 つを予備のサーバーのために空けておくので、
+1 だと DHCP で受け取った DNS サーバーが使われません。
+
 ESP-IDF 5.1 以上では、IPv4 を外すこともできます (`CONFIG_LWIP_IPV4=n`)。ただし ESP-Hosted は IPv4 が無いとビルドできないので、
 ESP32-P4 の Wi-Fi には IPv4 が必要です。
 
@@ -826,6 +832,6 @@ tzset();
 | `Ethernet: no link within ... ms` | ケーブル |
 | `Ethernet: is the PHY powered?` | 先に `M5.begin()` を呼ぶ。[CoreP4X](#corep4x-1) を参照 |
 | 有線 LAN を止めるときの `failed to remove MAC filter` ほか 3 行 | ESP-IDF 5.5 では害なし。[CoreP4X](#corep4x-1) を参照 |
-| `No DNS server: names cannot be resolved` | IPv6 だけのネットワーク。[IPv4 と IPv6](#ipv4-と-ipv6) の設定を参照 |
+| `No DNS server: names cannot be resolved` | IPv6 だけのネットワーク、または `CONFIG_LWIP_DNS_MAX_SERVERS` が 1。[IPv4 と IPv6](#ipv4-と-ipv6) の設定を参照 |
 | `prefer_ipv6 is ignored` | 同じ設定を参照 |
 | `No valid reply of ...` | サーバーが応答しない、またはファイアウォールが UDP の 123 番を止めている |

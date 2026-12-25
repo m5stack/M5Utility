@@ -226,6 +226,7 @@ bool run_in_tcpip(void (*function)(void*), void* arg);
 struct dns_families_t {
     bool ipv4;
     bool ipv6;
+    bool any;  // A server in any place, the fallback included
 };
 bool is_stack_initialized();  // Has begin() initialized the network stack?
 dns_families_t find_dns();    // What kinds of servers are set? None before begin()

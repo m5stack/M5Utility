@@ -293,8 +293,12 @@ bool begin(const config_t& cfg, const board_config_t& board)
     if (current_mode != Mode::AccessPoint) {
         detail::keep_dns_order(cfg.prefer_ipv6);
         char ipv4[IP_LENGTH]{};
-        if (!ip(ipv4, sizeof(ipv4), Family::IPv4) && !detail::find_dns().ipv6) {
+        const detail::dns_families_t dns = detail::find_dns();
+        if (!ip(ipv4, sizeof(ipv4), Family::IPv4) && !dns.ipv6) {
             M5_LIB_LOGW("No DNS server: names cannot be resolved (CONFIG_LWIP_IPV6_RDNSS_MAX_DNS_SERVERS?)");
+        } else if (!dns.any) {
+            // ESP-IDF keeps the last place for a fallback, and the DHCP client does not write there
+            M5_LIB_LOGW("No DNS server: names cannot be resolved (CONFIG_LWIP_DNS_MAX_SERVERS must be 2 or more)");
         }
     }
     return true;
