@@ -36,7 +36,7 @@ struct lock_t {
         portEXIT_CRITICAL(&address_mux);
 #endif
     }
-    lock_t(const lock_t&) = delete;
+    lock_t(const lock_t&)            = delete;
     lock_t& operator=(const lock_t&) = delete;
 };
 

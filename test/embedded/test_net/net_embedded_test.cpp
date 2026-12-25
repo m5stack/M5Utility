@@ -1062,9 +1062,9 @@ TEST(Ntp, TimeZonesOfTheDocument)
     auto offset = [&](const time_t t) {
         tm local{};
         localtime_r(&t, &local);
-        const time_t as_utc = static_cast<time_t>(days_from_civil(local.tm_year + 1900, local.tm_mon + 1, local.tm_mday)) *
-                                  86400 +
-                              local.tm_hour * 3600 + local.tm_min * 60 + local.tm_sec;
+        const time_t as_utc =
+            static_cast<time_t>(days_from_civil(local.tm_year + 1900, local.tm_mon + 1, local.tm_mday)) * 86400 +
+            local.tm_hour * 3600 + local.tm_min * 60 + local.tm_sec;
         return static_cast<int>(as_utc - t) / 3600;
     };
     struct case_t {
@@ -1100,7 +1100,7 @@ TEST(Ntp, TimeZonesOfTheDocument)
         {"PST8PDT,M3.2.0,M11.1.0", utc(11, 1, 8, 59, 59), -7},
         {"PST8PDT,M3.2.0,M11.1.0", utc(11, 1, 9, 0, 0), -8},
     };
-    const char* const saved = getenv("TZ");
+    const char* const saved  = getenv("TZ");
     const std::string before = saved ? saved : "";
     for (const auto& c : cases) {
         setenv("TZ", c.tz, 1);

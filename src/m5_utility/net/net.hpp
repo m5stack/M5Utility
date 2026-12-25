@@ -155,7 +155,8 @@ struct config_t {
 /*!
   @struct board_config_t
   @brief What begin() has to know about the board
-  @note boardConfig(), boardConfigTab5() or boardConfigCoreP4X() fills this in. The initial values are for a chip with Wi-Fi
+  @note boardConfig(), boardConfigTab5() or boardConfigCoreP4X() fills this in. The initial values are for a chip with
+  Wi-Fi
  */
 struct board_config_t {
     bool has_wifi{true};                             //!< False not to try Wi-Fi

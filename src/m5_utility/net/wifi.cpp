@@ -316,9 +316,9 @@ bool set_access_point_address(const char* text)
         return false;
     }
     esp_netif_ip_info_t info{};
-    info.ip.addr      = address;
-    info.gw.addr      = address;
-    info.netmask.addr = esp_netif_htonl(0xFFFFFF00U);
+    info.ip.addr                  = address;
+    info.gw.addr                  = address;
+    info.netmask.addr             = esp_netif_htonl(0xFFFFFF00U);
     const esp_err_t stopped_dhcps = esp_netif_dhcps_stop(wifi_netif);
     if (stopped_dhcps != ESP_OK && stopped_dhcps != ESP_ERR_ESP_NETIF_DHCP_ALREADY_STOPPED) {
         succeeded(stopped_dhcps, "esp_netif_dhcps_stop");
@@ -349,8 +349,7 @@ bool start_access_point(const config_t& cfg, const board_config_t& board)
         return false;
     }
     if (cfg.access_point_address[0]) {
-        if (!set_access_point_address(cfg.access_point_address) ||
-            esp_netif_get_ip_info(wifi_netif, &info) != ESP_OK) {
+        if (!set_access_point_address(cfg.access_point_address) || esp_netif_get_ip_info(wifi_netif, &info) != ESP_OK) {
             M5_LIB_LOGE("Access point: cannot set the address %s", cfg.access_point_address);
             return false;
         }
