@@ -138,7 +138,8 @@ bool has_ipv6_network()
 std::string own_ip(const net::Family family = net::Family::Any)
 {
     char buf[net::IP_LENGTH]{};
-    EXPECT_EQ(net::ip(buf, sizeof(buf), family), buf[0] != '\0');
+    const bool found{net::ip(buf, sizeof(buf), family)};
+    EXPECT_EQ(found, buf[0] != '\0');
     return buf;
 }
 

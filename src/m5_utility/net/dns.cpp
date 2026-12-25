@@ -135,6 +135,24 @@ namespace {
 
 using m5::utility::net::detail::run_in_tcpip;
 
+// In the task of lwIP, which writes the table
+void read_families(void* arg)
+{
+    auto* found = static_cast<m5::utility::net::detail::dns_families_t*>(arg);
+    for (uint8_t i = 0; i < DNS_MAX_SERVERS; ++i) {
+        const ip_addr_t* address = dns_getserver(i);
+        if (ip_addr_isany(address)) {
+            continue;
+        }
+        if (IP_IS_V6(address)) {
+            found->ipv6 = true;
+        } else if (i != DNS_FALLBACK_SERVER_INDEX) {
+            // DHCP leaves the fallback of the application there, so it says nothing about an address coming
+            found->ipv4 = true;
+        }
+    }
+}
+
 #if M5UTILITY_NET_HAS_IPV4 && M5UTILITY_NET_HAS_IPV6
 
 // Used in the task of lwIP only
@@ -274,17 +292,9 @@ dns_families_t find_dns()
 {
     dns_families_t found{};
 #if M5UTILITY_NET_HAS_WIFI || M5UTILITY_NET_HAS_ETHERNET
-    for (uint8_t i = 0; i < DNS_MAX_SERVERS; ++i) {
-        const ip_addr_t* address = dns_getserver(i);
-        if (ip_addr_isany(address)) {
-            continue;
-        }
-        if (IP_IS_V6(address)) {
-            found.ipv6 = true;
-        } else if (i != DNS_FALLBACK_SERVER_INDEX) {
-            // DHCP leaves the fallback of the application there, so it says nothing about an address coming
-            found.ipv4 = true;
-        }
+    // Before that, the task of lwIP may not run yet
+    if (is_stack_initialized()) {
+        run_in_tcpip(read_families, &found);
     }
 #endif
     return found;

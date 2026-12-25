@@ -150,7 +150,12 @@ bool initialize_driver(const wifi_mode_t mode, const m5::utility::net::board_con
     if (!start_hosted(board)) {
         return false;
     }
-    wifi_netif = (mode == WIFI_MODE_AP) ? esp_netif_create_default_wifi_ap() : esp_netif_create_default_wifi_sta();
+    esp_netif_t* const created =
+        (mode == WIFI_MODE_AP) ? esp_netif_create_default_wifi_ap() : esp_netif_create_default_wifi_sta();
+    {
+        std::lock_guard<std::mutex> lock{netif_mutex};
+        wifi_netif = created;
+    }
     if (!driver_initialized) {
         wifi_init_config_t init_cfg = WIFI_INIT_CONFIG_DEFAULT();
 #if M5UTILITY_NET_START_HOSTED

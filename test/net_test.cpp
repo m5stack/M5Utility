@@ -12,6 +12,7 @@
 #include <m5_utility/net/ntp.hpp>
 
 #include <cstring>
+#include <memory>
 #include <string>
 
 using m5::utility::net::board_config_t;
@@ -57,6 +58,23 @@ bool valid_access_point(const std::string& ssid, const std::string& password)
     config_t cfg{};
     cfg.useAccessPoint(ssid.c_str(), password.c_str());
     return is_valid_config(cfg);
+}
+
+// The application filled a string itself, without the terminating null character. Everything from it to the end of
+// config_t is filled too, so that reading for its length goes past the end (AddressSanitizer reports that)
+template <size_t N>
+bool valid_unterminated(const bool station, char (config_t::*const field)[N])
+{
+    std::unique_ptr<config_t> cfg{new config_t{}};
+    if (station) {
+        cfg->useStation("ssid", "password");
+    } else {
+        cfg->useAccessPoint("ssid", "password");
+    }
+    char* const begin = (*cfg).*field;
+    char* const end   = reinterpret_cast<char*>(cfg.get()) + sizeof(config_t);
+    std::memset(begin, 'a', static_cast<size_t>(end - begin));
+    return is_valid_config(*cfg);
 }
 
 // Records the order of the calls: E/S/A = start Ethernet/station/access point, e/w = stop Ethernet/Wi-Fi
@@ -236,6 +254,15 @@ TEST(NetConfig, AccessPointAddress)
     station.useStation("ssid", "password");
     station.setAccessPointAddress("x");
     EXPECT_TRUE(is_valid_config(station));
+}
+
+TEST(NetConfig, Unterminated)
+{
+    EXPECT_FALSE(valid_unterminated(true, &config_t::station_ssid));
+    EXPECT_FALSE(valid_unterminated(true, &config_t::station_password));
+    EXPECT_FALSE(valid_unterminated(false, &config_t::access_point_ssid));
+    EXPECT_FALSE(valid_unterminated(false, &config_t::access_point_password));
+    EXPECT_FALSE(valid_unterminated(false, &config_t::access_point_address));
 }
 
 TEST(NetConfig, KeepsItsOwnCopy)

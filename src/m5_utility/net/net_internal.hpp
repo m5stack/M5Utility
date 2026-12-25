@@ -226,8 +226,9 @@ struct dns_families_t {
     bool ipv4;
     bool ipv6;
 };
-dns_families_t find_dns();  // What kinds of servers are set?
-void remember_ipv4_dns();   // When the IPv4 address has arrived
+bool is_stack_initialized();  // Has begin() initialized the network stack?
+dns_families_t find_dns();    // What kinds of servers are set? None before begin()
+void remember_ipv4_dns();     // When the IPv4 address has arrived
 // The IPv4 address is gone, and with it the way to those servers
 void forget_ipv4_dns();
 void keep_dns_order(const bool prefer_ipv6);  // Before names are resolved

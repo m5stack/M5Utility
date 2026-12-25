@@ -31,7 +31,8 @@ constexpr uint8_t CHANNEL_MAX{13};
 constexpr uint8_t CLIENTS_MAX{10};
 
 std::atomic<m5::utility::net::Mode> current_mode{m5::utility::net::Mode::None};
-std::atomic<bool> prefer_ipv6{false};  // As in the last begin()
+std::atomic<bool> prefer_ipv6{false};        // As in the last begin()
+std::atomic<bool> stack_initialized{false};  // esp_netif_init() has been done, so the task of lwIP runs
 
 // A string that does not fit fills dst up to the end, which is longer than any valid one
 template <size_t N>
@@ -41,6 +42,13 @@ void copy_string(char (&dst)[N], const char* src)
     for (size_t i = 0; src && i + 1 < N && src[i]; ++i) {
         dst[i] = src[i];
     }
+}
+
+// The application may fill the strings itself. Without the null character, reading for the length goes past the end
+template <size_t N>
+bool is_terminated(const char (&text)[N])
+{
+    return std::memchr(text, '\0', N) != nullptr;
 }
 
 bool is_valid_passphrase(const char* password)
@@ -136,9 +144,18 @@ bool prefers_ipv6()
     return prefer_ipv6;
 }
 
+bool is_stack_initialized()
+{
+    return stack_initialized;
+}
+
 bool is_valid_config(const config_t& cfg)
 {
     if (cfg.use_station) {
+        if (!is_terminated(cfg.station_ssid) || !is_terminated(cfg.station_password)) {
+            M5_LIB_LOGE("Station: the SSID and the password have to end with a null character");
+            return false;
+        }
         if (std::strlen(cfg.station_ssid) > SSID_MAX) {
             M5_LIB_LOGE("Station: the SSID is longer than 32 characters");
             return false;
@@ -153,6 +170,11 @@ bool is_valid_config(const config_t& cfg)
         }
     }
     if (cfg.use_access_point) {
+        if (!is_terminated(cfg.access_point_ssid) || !is_terminated(cfg.access_point_password) ||
+            !is_terminated(cfg.access_point_address)) {
+            M5_LIB_LOGE("Access point: the SSID, the password and the address have to end with a null character");
+            return false;
+        }
         const size_t len = std::strlen(cfg.access_point_ssid);
         if (len == 0 || len > SSID_MAX) {
             M5_LIB_LOGE("Access point: the SSID has to be 1 to 32 characters");
@@ -230,6 +252,8 @@ bool initialize_stack()
         M5_LIB_LOGE("esp_netif_init: %s", esp_err_to_name(err));
         return false;
     }
+    stack_initialized = true;
+
     err = esp_event_loop_create_default();
     if (err != ESP_OK && err != ESP_ERR_INVALID_STATE) {
         M5_LIB_LOGE("esp_event_loop_create_default: %s", esp_err_to_name(err));
