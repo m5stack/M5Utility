@@ -126,8 +126,12 @@ struct config_t {
 
     /*!
       @brief Try to connect as a Wi-Fi station
-      @param ssid SSID (up to 32 characters). Null or empty to use the config stored by an earlier connection. That
-      config is used as it is, unless wifi_band is other than Any (ESP32-C5: its scan settings are then changed)
+      @param ssid SSID (up to 32 characters). Null or empty to use the config that the Wi-Fi driver has stored, such as
+      the one that WiFi.begin() of Arduino saves. That config is used as it is, unless wifi_band is other than Any
+      (ESP32-C5: its scan settings are then changed)
+      @note begin() does not store the config in the Wi-Fi driver. To connect to the same network after a restart, save
+      the SSID and the password in the storage of the application. On ESP32-P4 the driver keeps running, so until a
+      restart an empty SSID uses the config of the last begin()
       @param password Password. Null or empty for an open network
      */
     void useStation(const char* ssid, const char* password);
@@ -170,6 +174,8 @@ struct board_config_t {
   @param board Board dependent settings
   @return True if connected. False if nothing works, or cfg is invalid
   @note Blocks until connected, up to the sum of the timeouts
+  @warning If the NVS partition has no free pages, or holds data of a newer version of NVS, the whole partition is
+  erased before it is initialized, as the Arduino core does at startup. What the application has stored there is lost
  */
 bool begin(const config_t& cfg, const board_config_t& board);
 /*!

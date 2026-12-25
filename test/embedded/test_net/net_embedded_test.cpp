@@ -512,19 +512,60 @@ TEST(Net, ReachesInternetOverIpv6)
     net::end();
 }
 
+namespace {
+// Store the config in use, as an application does with esp_wifi. begin() keeps it in RAM only
+void store_station_config()
+{
+    wifi_config_t stored{};
+    EXPECT_EQ(esp_wifi_get_config(WIFI_IF_STA, &stored), ESP_OK);
+    EXPECT_EQ(esp_wifi_set_storage(WIFI_STORAGE_FLASH), ESP_OK);
+    // ESP-IDF 5.5 writes nothing when the config does not change: give another one first
+    wifi_config_t other{};
+    EXPECT_EQ(esp_wifi_set_config(WIFI_IF_STA, &other), ESP_OK);
+    EXPECT_EQ(esp_wifi_set_config(WIFI_IF_STA, &stored), ESP_OK);
+}
+}  // namespace
+
 TEST(Net, StoredStation)
 {
     if (!has_test_network()) {
         GTEST_SKIP() << "M5UTILITY_TEST_SSID is not set";
     }
+    // As an application that stores its network in the Wi-Fi driver (as WiFi.begin() of Arduino does)
     EXPECT_TRUE(begin_net(station_config()));
+    store_station_config();
     net::end();
 
-    // An empty SSID uses the config that the connection above has stored
+    // An empty SSID uses that stored config
     net::config_t cfg{};
     cfg.useStation("", "");
     EXPECT_TRUE(begin_net(cfg));
     EXPECT_EQ(net::mode(), Mode::Station);
+    net::end();
+}
+
+TEST(Net, DoesNotStoreItsConfig)
+{
+    if (!has_test_network()) {
+        GTEST_SKIP() << "M5UTILITY_TEST_SSID is not set";
+    }
+#if defined(CONFIG_IDF_TARGET_ESP32P4)
+    GTEST_SKIP() << "The driver keeps running on ESP32-P4, so the last config stays in it until restart";
+#endif
+    EXPECT_TRUE(begin_net(station_config()));
+    store_station_config();
+    net::end();
+
+    // A network that is not there. Stored, it would replace the config above
+    net::config_t probe = station_config();
+    probe.useStation("m5utility-nvs-probe", "probe-password-1");
+    probe.station_timeout_ms = 3000;
+    EXPECT_FALSE(begin_net(probe));
+    net::end();
+
+    net::config_t cfg{};
+    cfg.useStation("", "");
+    EXPECT_TRUE(begin_net(cfg));
     net::end();
 }
 
@@ -538,6 +579,7 @@ TEST(Net, StoredConfigIsKept)
     wifi_config_t stored{};
     EXPECT_EQ(esp_wifi_get_config(WIFI_IF_STA, &stored), ESP_OK);
     stored.sta.scan_method = WIFI_ALL_CHANNEL_SCAN;
+    EXPECT_EQ(esp_wifi_set_storage(WIFI_STORAGE_FLASH), ESP_OK);
     EXPECT_EQ(esp_wifi_set_config(WIFI_IF_STA, &stored), ESP_OK);
     net::end();
 
@@ -552,6 +594,7 @@ TEST(Net, StoredConfigIsKept)
 
     // Back to the usual config for the other tests
     EXPECT_TRUE(begin_net(station_config()));
+    store_station_config();
     net::end();
 }
 

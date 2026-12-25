@@ -166,6 +166,11 @@ bool initialize_driver(const wifi_mode_t mode, const m5::utility::net::board_con
         }
         driver_initialized = true;
     }
+    // begin() gets the config every time. Kept in NVS, it would replace what another application saved there, such as
+    // the network that WiFi.begin() without arguments connects to
+    if (!succeeded(esp_wifi_set_storage(WIFI_STORAGE_RAM), "esp_wifi_set_storage")) {
+        return false;
+    }
     return succeeded(
                esp_event_handler_instance_register(WIFI_EVENT, ESP_EVENT_ANY_ID, on_event, nullptr, &wifi_handler),
                "WIFI_EVENT") &&
