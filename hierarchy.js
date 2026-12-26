@@ -5,9 +5,11 @@ var hierarchy =
       [ "m5::stl::detail::conjunction< B >", "structm5_1_1stl_1_1detail_1_1conjunction_3_01_b_01_4.html", null ]
     ] ],
     [ "m5::utility::BitSegment< LowerBits, T >", "classm5_1_1utility_1_1_bit_segment.html", null ],
+    [ "m5::utility::net::board_config_t", "structm5_1_1utility_1_1net_1_1board__config__t.html", null ],
     [ "m5::container::CircularBuffer< T >", "classm5_1_1container_1_1_circular_buffer.html", [
       [ "m5::container::FixedCircularBuffer< T, N >", "classm5_1_1container_1_1_fixed_circular_buffer.html", null ]
     ] ],
+    [ "m5::utility::net::config_t", "structm5_1_1utility_1_1net_1_1config__t.html", null ],
     [ "m5::utility::CRC16", "classm5_1_1utility_1_1_c_r_c16.html", null ],
     [ "m5::utility::CRC8", "classm5_1_1utility_1_1_c_r_c8.html", [
       [ "m5::utility::CRC8_Checksum", "classm5_1_1utility_1_1_c_r_c8___checksum.html", null ]

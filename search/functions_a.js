@@ -6,5 +6,6 @@ var searchData=
   ['micros_3',['micros',['../compatibility__feature_8cpp.html#a2d4b270efab41768fe9b488056fa7e3a',1,'m5::utility']]],
   ['micros64_4',['micros64',['../compatibility__feature_8cpp.html#a98379b5e154bf9ca3f579781136a1d4c',1,'m5::utility']]],
   ['millis_5',['millis',['../compatibility__feature_8cpp.html#a212ab4413419cc8950b40d60700e8802',1,'m5::utility']]],
-  ['millis64_6',['millis64',['../compatibility__feature_8cpp.html#ab235c6a234ed79b9061531b7234f8c54',1,'m5::utility']]]
+  ['millis64_6',['millis64',['../compatibility__feature_8cpp.html#ab235c6a234ed79b9061531b7234f8c54',1,'m5::utility']]],
+  ['mode_7',['mode',['../net_8cpp.html#a331af044a1801a656cfc724b33db9d73',1,'m5::utility::net']]]
 ];

@@ -11,10 +11,13 @@ var searchData=
   ['m5_5flib_5flogv_8',['M5_LIB_LOGV',['../library__log_8hpp.html#a6f9bb2d6d21f6f0d38dce90470d0f4a1',1,'library_log.hpp']]],
   ['m5_5flib_5flogw_9',['M5_LIB_LOGW',['../library__log_8hpp.html#a0d457b3db99c425a43672c630e6abba0',1,'library_log.hpp']]],
   ['m5_5futility_5fversion_10',['M5_UTILITY_VERSION',['../m5__utility__version_8hpp.html#a73dc36cbbf56149ea72c46cdd9f40798',1,'m5_utility_version.hpp']]],
-  ['m5_5futility_5fversion_5fval_11',['M5_UTILITY_VERSION_VAL',['../m5__utility__version_8hpp.html#a239c0d1aad60f7268d370e212da9516e',1,'m5_utility_version.hpp']]],
-  ['m5utility_5fhas_5fusable_5fchrono_12',['M5UTILITY_HAS_USABLE_CHRONO',['../platform__detect_8hpp.html#a30c8e82984a1c883d2949cca3d5c714f',1,'platform_detect.hpp']]],
-  ['m5utility_5ftime_5fsource_13',['M5UTILITY_TIME_SOURCE',['../platform__detect_8hpp.html#a5c4c85efae14e4cdd96729a4c5d3aaa0',1,'platform_detect.hpp']]],
-  ['m5utility_5ftime_5fsource_5farduino_14',['M5UTILITY_TIME_SOURCE_ARDUINO',['../platform__detect_8hpp.html#a92927b92cb5f2333c8802f90251c1289',1,'platform_detect.hpp']]],
-  ['m5utility_5ftime_5fsource_5fchrono_15',['M5UTILITY_TIME_SOURCE_CHRONO',['../platform__detect_8hpp.html#a426672584e2217fc93aba8781c3405b2',1,'platform_detect.hpp']]],
-  ['m5utility_5ftime_5fsource_5fesp_16',['M5UTILITY_TIME_SOURCE_ESP',['../platform__detect_8hpp.html#a4cc62051a549d6eaa7a35215cbafaa8b',1,'platform_detect.hpp']]]
+  ['m5_5futility_5fversion_5fmajor_11',['M5_UTILITY_VERSION_MAJOR',['../m5__utility__version_8hpp.html#a3edc5fea301c9048d769d8c5887522e7',1,'m5_utility_version.hpp']]],
+  ['m5_5futility_5fversion_5fminor_12',['M5_UTILITY_VERSION_MINOR',['../m5__utility__version_8hpp.html#a5ae522f573c778aadd2a6d72b3aef8d5',1,'m5_utility_version.hpp']]],
+  ['m5_5futility_5fversion_5fpatch_13',['M5_UTILITY_VERSION_PATCH',['../m5__utility__version_8hpp.html#a36f65d19c230e5bd72fd2608384ebc9d',1,'m5_utility_version.hpp']]],
+  ['m5_5futility_5fversion_5fval_14',['M5_UTILITY_VERSION_VAL',['../m5__utility__version_8hpp.html#a239c0d1aad60f7268d370e212da9516e',1,'m5_utility_version.hpp']]],
+  ['m5utility_5fhas_5fusable_5fchrono_15',['M5UTILITY_HAS_USABLE_CHRONO',['../platform__detect_8hpp.html#a30c8e82984a1c883d2949cca3d5c714f',1,'platform_detect.hpp']]],
+  ['m5utility_5ftime_5fsource_16',['M5UTILITY_TIME_SOURCE',['../platform__detect_8hpp.html#a5c4c85efae14e4cdd96729a4c5d3aaa0',1,'platform_detect.hpp']]],
+  ['m5utility_5ftime_5fsource_5farduino_17',['M5UTILITY_TIME_SOURCE_ARDUINO',['../platform__detect_8hpp.html#a92927b92cb5f2333c8802f90251c1289',1,'platform_detect.hpp']]],
+  ['m5utility_5ftime_5fsource_5fchrono_18',['M5UTILITY_TIME_SOURCE_CHRONO',['../platform__detect_8hpp.html#a426672584e2217fc93aba8781c3405b2',1,'platform_detect.hpp']]],
+  ['m5utility_5ftime_5fsource_5fesp_19',['M5UTILITY_TIME_SOURCE_ESP',['../platform__detect_8hpp.html#a4cc62051a549d6eaa7a35215cbafaa8b',1,'platform_detect.hpp']]]
 ];

@@ -107,6 +107,10 @@ var annotated_dup =
         [ "log", null, [
           [ "timestamp_t", "structm5_1_1utility_1_1log_1_1timestamp__t.html", null ]
         ] ],
+        [ "net", null, [
+          [ "board_config_t", "structm5_1_1utility_1_1net_1_1board__config__t.html", "structm5_1_1utility_1_1net_1_1board__config__t" ],
+          [ "config_t", "structm5_1_1utility_1_1net_1_1config__t.html", "structm5_1_1utility_1_1net_1_1config__t" ]
+        ] ],
         [ "BitSegment", "classm5_1_1utility_1_1_bit_segment.html", "classm5_1_1utility_1_1_bit_segment" ],
         [ "CRC16", "classm5_1_1utility_1_1_c_r_c16.html", "classm5_1_1utility_1_1_c_r_c16" ],
         [ "CRC8", "classm5_1_1utility_1_1_c_r_c8.html", "classm5_1_1utility_1_1_c_r_c8" ],

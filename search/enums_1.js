@@ -1,4 +1,4 @@
 var searchData=
 [
-  ['loglevel_0',['LogLevel',['../library__log_8hpp.html#a24c0e9852209aacc5a8616ff02cd99f3',1,'m5::utility::log']]]
+  ['family_0',['Family',['../net_8hpp.html#ac0f7ec14eb430f40f39adf45fbc07349',1,'m5::utility::net']]]
 ];

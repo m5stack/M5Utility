@@ -27,7 +27,7 @@
  <tbody>
  <tr id="projectrow">
   <td id="projectalign">
-   <div id="projectname">M5Utility<span id="projectnumber">&#160;0.3.2 git rev:025fa4e</span>
+   <div id="projectname">M5Utility<span id="projectnumber">&#160;0.3.3 git rev:1a91003</span>
    </div>
   </td>
  </tr>
@@ -111,19 +111,22 @@ $(function(){initNavTree('m5__utility__version_8hpp.html',''); initResizable(tru
 Macros</h2></td></tr>
 <tr class="memitem:a3edc5fea301c9048d769d8c5887522e7" id="r_a3edc5fea301c9048d769d8c5887522e7"><td class="memItemLeft" align="right" valign="top"><a id="a3edc5fea301c9048d769d8c5887522e7" name="a3edc5fea301c9048d769d8c5887522e7"></a>
 #define&#160;</td><td class="memItemRight" valign="bottom"><b>M5_UTILITY_VERSION_MAJOR</b>&#160;&#160;&#160;0</td></tr>
+<tr class="memdesc:a3edc5fea301c9048d769d8c5887522e7"><td class="mdescLeft">&#160;</td><td class="mdescRight">Major version. <br /></td></tr>
 <tr class="separator:a3edc5fea301c9048d769d8c5887522e7"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a5ae522f573c778aadd2a6d72b3aef8d5" id="r_a5ae522f573c778aadd2a6d72b3aef8d5"><td class="memItemLeft" align="right" valign="top"><a id="a5ae522f573c778aadd2a6d72b3aef8d5" name="a5ae522f573c778aadd2a6d72b3aef8d5"></a>
 #define&#160;</td><td class="memItemRight" valign="bottom"><b>M5_UTILITY_VERSION_MINOR</b>&#160;&#160;&#160;3</td></tr>
+<tr class="memdesc:a5ae522f573c778aadd2a6d72b3aef8d5"><td class="mdescLeft">&#160;</td><td class="mdescRight">Minor version. <br /></td></tr>
 <tr class="separator:a5ae522f573c778aadd2a6d72b3aef8d5"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a36f65d19c230e5bd72fd2608384ebc9d" id="r_a36f65d19c230e5bd72fd2608384ebc9d"><td class="memItemLeft" align="right" valign="top"><a id="a36f65d19c230e5bd72fd2608384ebc9d" name="a36f65d19c230e5bd72fd2608384ebc9d"></a>
-#define&#160;</td><td class="memItemRight" valign="bottom"><b>M5_UTILITY_VERSION_PATCH</b>&#160;&#160;&#160;2</td></tr>
+#define&#160;</td><td class="memItemRight" valign="bottom"><b>M5_UTILITY_VERSION_PATCH</b>&#160;&#160;&#160;3</td></tr>
+<tr class="memdesc:a36f65d19c230e5bd72fd2608384ebc9d"><td class="mdescLeft">&#160;</td><td class="mdescRight">Patch version. <br /></td></tr>
 <tr class="separator:a36f65d19c230e5bd72fd2608384ebc9d"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a239c0d1aad60f7268d370e212da9516e" id="r_a239c0d1aad60f7268d370e212da9516e"><td class="memItemLeft" align="right" valign="top"><a id="a239c0d1aad60f7268d370e212da9516e" name="a239c0d1aad60f7268d370e212da9516e"></a>
 #define&#160;</td><td class="memItemRight" valign="bottom"><b>M5_UTILITY_VERSION_VAL</b>(major,  minor,  patch)&#160;&#160;&#160;(((major) &lt;&lt; 16) | ((minor) &lt;&lt; 8) | (patch))</td></tr>
 <tr class="memdesc:a239c0d1aad60f7268d370e212da9516e"><td class="mdescLeft">&#160;</td><td class="mdescRight">Make a version value comparable with M5_UTILITY_VERSION. <br /></td></tr>
 <tr class="separator:a239c0d1aad60f7268d370e212da9516e"><td class="memSeparator" colspan="2">&#160;</td></tr>
 <tr class="memitem:a73dc36cbbf56149ea72c46cdd9f40798" id="r_a73dc36cbbf56149ea72c46cdd9f40798"><td class="memItemLeft" align="right" valign="top"><a id="a73dc36cbbf56149ea72c46cdd9f40798" name="a73dc36cbbf56149ea72c46cdd9f40798"></a>
-#define&#160;</td><td class="memItemRight" valign="bottom"><b>M5_UTILITY_VERSION</b>&#160;&#160;&#160;    <a class="el" href="#a239c0d1aad60f7268d370e212da9516e">M5_UTILITY_VERSION_VAL</a>(M5_UTILITY_VERSION_MAJOR, M5_UTILITY_VERSION_MINOR, M5_UTILITY_VERSION_PATCH)</td></tr>
+#define&#160;</td><td class="memItemRight" valign="bottom"><b>M5_UTILITY_VERSION</b>&#160;&#160;&#160;    <a class="el" href="#a239c0d1aad60f7268d370e212da9516e">M5_UTILITY_VERSION_VAL</a>(<a class="el" href="#a3edc5fea301c9048d769d8c5887522e7">M5_UTILITY_VERSION_MAJOR</a>, <a class="el" href="#a5ae522f573c778aadd2a6d72b3aef8d5">M5_UTILITY_VERSION_MINOR</a>, <a class="el" href="#a36f65d19c230e5bd72fd2608384ebc9d">M5_UTILITY_VERSION_PATCH</a>)</td></tr>
 <tr class="memdesc:a73dc36cbbf56149ea72c46cdd9f40798"><td class="mdescLeft">&#160;</td><td class="mdescRight">Current version as a comparable value. <br /></td></tr>
 <tr class="separator:a73dc36cbbf56149ea72c46cdd9f40798"><td class="memSeparator" colspan="2">&#160;</td></tr>
 </table>
@@ -134,7 +137,7 @@ Macros</h2></td></tr>
 <div class="line"><span class="comment">// Use what 0.3.2 added</span></div>
 <div class="line"><span class="preprocessor">#endif</span></div>
 <div class="line"><span class="preprocessor">#endif</span></div>
-</div><!-- fragment --><p> (The two #if are needed: in one line, an undefined <a class="el" href="#a239c0d1aad60f7268d370e212da9516e" title="Make a version value comparable with M5_UTILITY_VERSION.">M5_UTILITY_VERSION_VAL()</a> is an error even after a false defined() test.) </p>
+</div><!-- fragment --><p> (The two <code>#if</code> are needed: in one line, an undefined <a class="el" href="#a239c0d1aad60f7268d370e212da9516e" title="Make a version value comparable with M5_UTILITY_VERSION.">M5_UTILITY_VERSION_VAL()</a> is an error even after a false defined() test.) </p>
 </div></div><!-- contents -->
 </div><!-- doc-content -->
 <!-- start footer part -->

@@ -1,4 +1,5 @@
 var searchData=
 [
-  ['value_0',['value',['../unionm5_1_1types_1_1_endian_int.html#a86719f585e15898be01eba576a5e7f16',1,'m5::types::EndianInt']]]
+  ['has_5fethernet_0',['has_ethernet',['../structm5_1_1utility_1_1net_1_1board__config__t.html#afaf9bb877179a7b2c4fb18a0050247a2',1,'m5::utility::net::board_config_t']]],
+  ['has_5fwifi_1',['has_wifi',['../structm5_1_1utility_1_1net_1_1board__config__t.html#ac6da7086bd458b46c14f9a7730910bf2',1,'m5::utility::net::board_config_t']]]
 ];
