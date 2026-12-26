@@ -5,7 +5,7 @@ license: MIT
 version: "0.3.3"
 
 dependencies:
-  idf: ">=5.0"
+  idf: ">=5.1"
 
 # No `targets:` restriction: M5Utility builds on every ESP32-family target.
 # The network helpers (src/m5_utility/net/) check at compile time what the chip
@@ -22,6 +22,7 @@ files:
     - "test/**"
     - "boards/**"
     - "platformio.ini"
+    - "pio_c61_project/**"
     - "library.json"
     - "library.properties"
     - ".clang-format"

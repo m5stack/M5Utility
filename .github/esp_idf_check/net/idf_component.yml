@@ -4,7 +4,9 @@ dependencies:
     version: ">=0.8"
     rules:
       - if: "target == esp32p4"
+      - if: "idf_version >=5.3"
   espressif/esp_hosted:
     version: ">=2.12.13,<3.0"
     rules:
       - if: "target == esp32p4"
+      - if: "idf_version >=5.3"
